@@ -1,0 +1,112 @@
+{
+  "frames": [
+    {
+      "ts": 200.0,
+      "procs": {
+        "5001": {
+          "pid": 5001, "ppid": 4100, "comm": "make",
+          "exe": "/usr/bin/make",
+          "cmdline": ["/usr/bin/make", "-j4"],
+          "environ": {},
+          "cgroup": "/user.slice/user-1000.slice/user@1000.service/session-2.scope",
+          "state": "R", "utime_ms": 300, "stime_ms": 100,
+          "read_bytes": 4096, "write_bytes": 0,
+          "rchar": 8192, "wchar": 0,
+          "major_faults": 2, "nthreads": 1, "sched_timeslices": 200
+        },
+        "5002": {
+          "pid": 5002, "ppid": 5001, "comm": "gcc",
+          "exe": "/usr/bin/gcc",
+          "cmdline": ["/usr/bin/gcc", "-c", "-O2", "main.c"],
+          "environ": {},
+          "cgroup": "/user.slice/user-1000.slice/user@1000.service/session-2.scope",
+          "state": "R", "utime_ms": 10000, "stime_ms": 1500,
+          "read_bytes": 104857600, "write_bytes": 2097152,
+          "rchar": 115343360, "wchar": 3145728,
+          "major_faults": 40, "nthreads": 1, "sched_timeslices": 5000
+        },
+        "5003": {
+          "pid": 5003, "ppid": 5001, "comm": "gcc",
+          "exe": "/usr/bin/gcc",
+          "cmdline": ["/usr/bin/gcc", "-c", "-O2", "util.c"],
+          "environ": {},
+          "cgroup": "/user.slice/user-1000.slice/user@1000.service/session-2.scope",
+          "state": "R", "utime_ms": 8000, "stime_ms": 1200,
+          "read_bytes": 52428800, "write_bytes": 1048576,
+          "rchar": 57671680, "wchar": 1572864,
+          "major_faults": 30, "nthreads": 1, "sched_timeslices": 4000
+        },
+        "2900": {
+          "pid": 2900, "ppid": 1, "comm": "systemd-journald",
+          "exe": "/usr/lib/systemd/systemd-journald",
+          "cmdline": ["/usr/lib/systemd/systemd-journald"],
+          "environ": {},
+          "cgroup": "/system.slice/systemd-journald.service",
+          "state": "S", "utime_ms": 5000, "stime_ms": 800,
+          "read_bytes": 1048576, "write_bytes": 8388608,
+          "rchar": 4194304, "wchar": 16777216,
+          "major_faults": 5, "nthreads": 1, "sched_timeslices": 1000
+        }
+      },
+      "gpu": {},
+      "desktop": null,
+      "audio": [],
+      "psi": {"cpu10": 48.0, "mem10": 15.0, "io10": 35.0},
+      "agents": []
+    },
+    {
+      "ts": 201.0,
+      "procs": {
+        "5001": {
+          "pid": 5001, "ppid": 4100, "comm": "make",
+          "exe": "/usr/bin/make",
+          "cmdline": ["/usr/bin/make", "-j4"],
+          "environ": {},
+          "cgroup": "/user.slice/user-1000.slice/user@1000.service/session-2.scope",
+          "state": "R", "utime_ms": 400, "stime_ms": 150,
+          "read_bytes": 8192, "write_bytes": 0,
+          "rchar": 12288, "wchar": 0,
+          "major_faults": 2, "nthreads": 1, "sched_timeslices": 230
+        },
+        "5002": {
+          "pid": 5002, "ppid": 5001, "comm": "gcc",
+          "exe": "/usr/bin/gcc",
+          "cmdline": ["/usr/bin/gcc", "-c", "-O2", "main.c"],
+          "environ": {},
+          "cgroup": "/user.slice/user-1000.slice/user@1000.service/session-2.scope",
+          "state": "R", "utime_ms": 10960, "stime_ms": 1560,
+          "read_bytes": 146800640, "write_bytes": 4194304,
+          "rchar": 159383552, "wchar": 5452592,
+          "major_faults": 60, "nthreads": 1, "sched_timeslices": 5120
+        },
+        "5003": {
+          "pid": 5003, "ppid": 5001, "comm": "gcc",
+          "exe": "/usr/bin/gcc",
+          "cmdline": ["/usr/bin/gcc", "-c", "-O2", "util.c"],
+          "environ": {},
+          "cgroup": "/user.slice/user-1000.slice/user@1000.service/session-2.scope",
+          "state": "R", "utime_ms": 9000, "stime_ms": 1250,
+          "read_bytes": 115343360, "write_bytes": 3145728,
+          "rchar": 121634816, "wchar": 3774873,
+          "major_faults": 54, "nthreads": 1, "sched_timeslices": 4120
+        },
+        "2900": {
+          "pid": 2900, "ppid": 1, "comm": "systemd-journald",
+          "exe": "/usr/lib/systemd/systemd-journald",
+          "cmdline": ["/usr/lib/systemd/systemd-journald"],
+          "environ": {},
+          "cgroup": "/system.slice/systemd-journald.service",
+          "state": "S", "utime_ms": 5020, "stime_ms": 800,
+          "read_bytes": 1048576, "write_bytes": 8388608,
+          "rchar": 4194304, "wchar": 16777216,
+          "major_faults": 5, "nthreads": 1, "sched_timeslices": 1005
+        }
+      },
+      "gpu": {},
+      "desktop": null,
+      "audio": [],
+      "psi": {"cpu10": 50.5, "mem10": 16.0, "io10": 38.0},
+      "agents": []
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 The Kleinia Authors
+#
+# Host artifacts stay out of the image context (stale RPMs would otherwise
+# be globbed next to the freshly built one by COPY --from=builder).
+build-out/
+__pycache__/
+.nfpm.rendered.yaml

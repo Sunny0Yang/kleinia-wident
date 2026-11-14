@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 The Kleinia Authors
+#
+# RPM packaging declaration. Inputs come only from whitelisted skeleton dirs:
+# ./wident/ (the Python package, incl. rules.d/) and ./dist/ (CLI wrapper).
+name: kleinia-wident
+arch: amd64
+platform: linux
+version: "{{PKG_VERSION}}"
+section: admin
+priority: optional
+maintainer: The Kleinia Authors <release@kleinia.io>
+description: |
+  Kleinia wident: application workload identification (training-free,
+  rule/data-driven, read-only). Infers per-process and per-application
+  workload archetypes from deterministic evidence (process identity, desktop
+  focus, audio stream roles, per-engine GPU usage, cheap behavioral counters,
+  PSI) and emits decision records with confidence and evidence summaries.
+  Identification only; policy switching lives in kleinia-schedmgr.
+homepage: https://kleinia.io
+license: Apache-2.0
+contents:
+  - src: wident/**
+    dst: /usr/lib/kleinia/wident
+  - src: dist/wident
+    dst: /usr/bin/wident
