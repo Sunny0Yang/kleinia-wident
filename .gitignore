@@ -1,16 +1,8 @@
-# SPDX-License-Identifier: Apache-2.0
-# Copyright (c) 2026 The Kleinia Authors
-
-# python bytecode / test caches
-__pycache__/
-*.pyc
-.pytest_cache/
-.coverage
-*.egg-info/
-.venv/
-
-# unified build interface output (just build / just package)
+# unified build interface output (just build / test / just package)
 build-out/
+
+# a cargo invocation that bypasses the Justfile still must not be committed
+/target/
 
 # transient rendered nfpm config (just package)
 .nfpm.rendered.yaml
