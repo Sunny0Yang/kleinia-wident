@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "io.kleinia.apps.system",
+  "scenarios": [
+    { "id": "virtual-machine" }
+  ],
+  "apps": [
+    { "id": "virtual-machine", "match_any": [ { "launch": "vm" }, { "comm": ["~^qemu-system", "~^qemu-kvm", "~^kvm"] } ], "scenario": "virtual-machine", "cpu": "interactive", "io": "latency", "confidence": 0.9 },
+    { "id": "sys-agent", "match": { "agent_class": "sys" }, "cpu": "background", "confidence": 0.7 },
+    { "id": "app-agent", "match": { "agent_class": "app" }, "cpu": "interactive", "confidence": 0.5 }
+  ]
+}

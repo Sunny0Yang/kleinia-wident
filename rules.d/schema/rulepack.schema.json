@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kleinia.io/schemas/wident/rulepack-1.json",
+  "title": "wident rule pack, format 1",
+  "description": "One JSON file is one rule pack. A pack declares rules; it never carries a weight or a numeric threshold of its own. Behaviour is quantised into level attributes (cpu.cores, io.rate, gpu.decode, ...) by the daemon from the numbers in the thresholds section, and rules only combine facts. Packs are loaded from every rules directory in ascending precedence of the directory (/usr/lib/kleinia/wident/rules.d before /etc/kleinia/wident/rules.d) and, within a directory, in byte order of the file name, so file names carry a numeric prefix. A built-in core pack is always loaded first; a pack with the same id as an earlier pack replaces that earlier pack whole (no field-level merge), a new id is appended, and arrays are appended. Inside an array, an entry with the id of an earlier entry replaces that entry whole, with one exception that keeps packs safe to write: an entry that has neither conditions nor effects only declares its name and never replaces anything, so listing a name another pack has already defined changes nothing. Each name must be declared by an earlier entry or by an entry of the same pack before a rule of that pack refers to it. The four override.<section> keys replace the whole accumulated array of that section instead of appending to it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Format version of this file. Only 1 exists."
+    },
+    "id": {
+      "$ref": "#/$defs/name",
+      "description": "Pack id, unique among the packs in effect. Reverse-DNS is recommended (io.kleinia.core). Rule references in profiles are printed as <pack id>/<rule id>."
+    },
+    "thresholds": {
+      "$ref": "#/$defs/thresholds",
+      "description": "Numbers the daemon quantises behaviour with. Entries override earlier packs key by key."
+    },
+    "timing": {
+      "$ref": "#/$defs/timing",
+      "description": "Sampling cadence and anti-flapping durations in milliseconds. Entries override earlier packs key by key."
+    },
+    "apps": {
+      "$ref": "#/$defs/appRules",
+      "description": "Name rules: they match a subject's identity and give the subject's default needs and scenario."
+    },
+    "fallbacks": {
+      "$ref": "#/$defs/behaviorRules",
+      "description": "Behaviour rules: consulted only for a lane (cpu, io, mem, scenario) that no name rule filled."
+    },
+    "scenarios": {
+      "$ref": "#/$defs/scenarioRules",
+      "description": "Scenario definitions. An entry without conditions only declares the name. An entry with conditions is a definition: while its conditions hold, its scenario and needs fill every lane (cpu, io, mem, scenario) that no name rule filled. Every lane takes its value from the first of three layers that provides one: the matching name rule, then the active scenario definitions, then the matching behaviour rules."
+    },
+    "profiles": {
+      "$ref": "#/$defs/profiles",
+      "description": "Named combinations of needs that rules refer to by name."
+    },
+    "override.apps": {
+      "$ref": "#/$defs/appRules",
+      "description": "Replaces every name rule accumulated so far with this array."
+    },
+    "override.fallbacks": {
+      "$ref": "#/$defs/behaviorRules",
+      "description": "Replaces every behaviour rule accumulated so far with this array."
+    },
+    "override.scenarios": {
+      "$ref": "#/$defs/scenarioRules",
+      "description": "Replaces every scenario entry accumulated so far with this array. Every name a rule still refers to must be declared in it or by a later pack."
+    },
+    "override.profiles": {
+      "$ref": "#/$defs/profiles",
+      "description": "Replaces every profile accumulated so far with this array. Profiles still referenced must be declared again."
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "description": "Lower-case letters, digits, dots, underscores and hyphens; at most 64 characters; must start with a letter or digit."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "How sure the rule is of its conclusion, from 0 to 1."
+    },
+    "dwellMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600000,
+      "description": "How long the conditions must hold without interruption before the rule's conclusion is proposed. Leaving is not delayed by it; the quiet period applies instead."
+    },
+    "cpuNeed": {
+      "type": "string",
+      "enum": ["idle", "background", "throughput", "interactive", "realtime"]
+    },
+    "ioNeed": {
+      "type": "string",
+      "enum": ["none", "latency", "stream-read", "stream-write", "mixed"]
+    },
+    "memNeed": {
+      "type": "string",
+      "enum": ["stable", "streaming", "growing"]
+    },
+    "attrKey": {
+      "type": "string",
+      "description": "An attribute name. Identity keys (first group, most specific first) may be used by any rule; behaviour, attention and device keys (second group) only by behaviour rules and scenario definitions.",
+      "enum": [
+        "workload", "steam_appid", "gamemode", "flatpak_id", "desktop_id", "unit", "rpm", "exe", "title", "comm", "cmdline", "cgroup", "desktop_category", "agent_class", "launch",
+        "attention", "fullscreen",
+        "audio.role", "audio.category", "audio.playback", "audio.capturing",
+        "gpu.render", "gpu.decode", "gpu.compute",
+        "cpu.cores", "io.rate", "io.direction", "io.pattern", "mem.growth",
+        "pressure.cpu", "pressure.memory", "pressure.io"
+      ]
+    },
+    "value": {
+      "description": "How to compare one attribute. Every attribute is a set of strings: a single-valued attribute holds at most one, an absent one is empty. A bare string is compared literally (one value must equal it). '~' followed by a POSIX extended regular expression, unanchored (one value must match). '!' in front of either negates it: no value may equal or match. The literal 'null' means the attribute is absent, '!null' that it is present. A value that itself starts with '!' or '~', or equals 'null', can only be expressed as a regular expression. An absent attribute never satisfies a negated condition. An array holds alternatives and matches when any of them does.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      ]
+    },
+    "conditions": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/value" },
+      "propertyNames": { "$ref": "#/$defs/attrKey" },
+      "description": "Conditions that must all hold. An empty object never matches."
+    },
+    "appRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "anyOf": [
+        { "required": ["match"] },
+        { "required": ["match_any"] }
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            { "required": ["scenario"] },
+            { "required": ["profile"] },
+            { "required": ["cpu"] },
+            { "required": ["io"] },
+            { "required": ["mem"] }
+          ]
+        }
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/name" },
+        "match": {
+          "$ref": "#/$defs/conditions",
+          "description": "Conditions on identity that must all hold. A rule using the more specific of two keys outranks the other; the specificity order is the first group of attrKey. Of two name rules of equal specificity that both match, the later-loaded one wins and the clash is reported."
+        },
+        "match_any": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/conditions" },
+          "description": "Alternatives: the rule matches when its match (if any) holds and at least one alternative holds as well."
+        },
+        "scenario": { "$ref": "#/$defs/name", "description": "Scenario the subject is in by default; must be declared in the scenarios section." },
+        "profile": { "$ref": "#/$defs/name" },
+        "cpu": { "$ref": "#/$defs/cpuNeed" },
+        "io": { "$ref": "#/$defs/ioNeed" },
+        "mem": { "$ref": "#/$defs/memNeed" },
+        "confidence": { "$ref": "#/$defs/confidence", "description": "Confidence of every need and of the scenario this rule declares. Required when the rule has an effect." }
+      }
+    },
+    "behaviorRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "anyOf": [
+        { "required": ["match"] },
+        { "required": ["match_any"] }
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            { "required": ["scenario"] },
+            { "required": ["profile"] },
+            { "required": ["cpu"] },
+            { "required": ["io"] },
+            { "required": ["mem"] }
+          ]
+        }
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/name" },
+        "match": {
+          "$ref": "#/$defs/conditions",
+          "description": "Conditions that must all hold, on any attribute. For one lane, the matching rule with the highest confidence wins; of equal confidence the one with more conditions in its matched object, then the smaller id. Every match is recorded as evidence."
+        },
+        "match_any": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/conditions" },
+          "description": "Alternatives; see match."
+        },
+        "scenario": { "$ref": "#/$defs/name", "description": "Scenario to conclude; must be declared in the scenarios section." },
+        "profile": { "$ref": "#/$defs/name" },
+        "cpu": { "$ref": "#/$defs/cpuNeed" },
+        "io": { "$ref": "#/$defs/ioNeed" },
+        "mem": { "$ref": "#/$defs/memNeed" },
+        "confidence": { "$ref": "#/$defs/confidence", "description": "Required when the rule has an effect." },
+        "dwell_ms": { "$ref": "#/$defs/dwellMs", "description": "Overrides the fallback_dwell_ms timing for this rule." }
+      }
+    },
+    "scenarioRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/name", "description": "The scenario name. Scenario names are an open vocabulary: declaring one here is all it takes for rules of the same or a later pack to use it." },
+        "match": {
+          "$ref": "#/$defs/conditions",
+          "description": "Turns the declaration into a definition: evidence that the subject is in this scenario right now. Of several definitions active at once, the one with the highest confidence applies."
+        },
+        "match_any": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/conditions" },
+          "description": "Alternatives; see match."
+        },
+        "profile": { "$ref": "#/$defs/name" },
+        "cpu": { "$ref": "#/$defs/cpuNeed" },
+        "io": { "$ref": "#/$defs/ioNeed" },
+        "mem": { "$ref": "#/$defs/memNeed" },
+        "confidence": { "$ref": "#/$defs/confidence", "description": "Required when the definition has conditions." },
+        "dwell_ms": { "$ref": "#/$defs/dwellMs", "description": "Overrides the fallback_dwell_ms timing for this definition." }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "anyOf": [
+        { "required": ["extends"] },
+        { "required": ["cpu"] },
+        { "required": ["io"] },
+        { "required": ["mem"] }
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/name" },
+        "extends": {
+          "$ref": "#/$defs/name",
+          "description": "Another declared profile whose needs this one starts from. An unknown name, or a chain that leads back to itself, is refused."
+        },
+        "cpu": { "$ref": "#/$defs/cpuNeed" },
+        "io": { "$ref": "#/$defs/ioNeed" },
+        "mem": { "$ref": "#/$defs/memNeed" }
+      }
+    },
+    "appRules": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/appRule" }
+    },
+    "behaviorRules": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/behaviorRule" }
+    },
+    "scenarioRules": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/scenarioRule" }
+    },
+    "profiles": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/profile" }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A rule set must define every threshold; the built-in core pack does. Unit prefixes: mb = 10^6 bytes, kib = 1024 bytes, pct = percent of the interval. The order relation between paired thresholds (cpu_idle_cores < cpu_multi_cores, io_light_mb_s < io_heavy_mb_s, gpu_active < gpu_busy, psi_some_pct < psi_high_pct) is checked when the pack is loaded.",
+      "properties": {
+        "cpu_idle_cores": { "type": "number", "exclusiveMinimum": 0, "description": "Average busy cores below which cpu.cores is none." },
+        "cpu_multi_cores": { "type": "number", "exclusiveMinimum": 0, "description": "Average busy cores from which cpu.cores is multi; between the two it is single." },
+        "io_light_mb_s": { "type": "number", "exclusiveMinimum": 0, "description": "Megabytes per second to and from storage from which io.rate is light." },
+        "io_heavy_mb_s": { "type": "number", "exclusiveMinimum": 0, "description": "Megabytes per second from which io.rate is heavy." },
+        "io_direction_share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Share of read (or write) bytes above which io.direction is read (or write); otherwise mixed." },
+        "io_sequential_kib": { "type": "number", "exclusiveMinimum": 0, "description": "Average storage request size in KiB from which io.pattern is sequential." },
+        "mem_grow_mb_s": { "type": "number", "exclusiveMinimum": 0, "description": "Growth of memory use in megabytes per second from which mem.growth is fast." },
+        "gpu_active": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Fraction of an engine class's capacity from which its gpu.* level is active." },
+        "gpu_busy": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Fraction of an engine class's capacity from which its gpu.* level is busy; must exceed gpu_active." },
+        "psi_some_pct": { "type": "number", "exclusiveMinimum": 0, "description": "Stalled share of the interval in percent from which a pressure.* level is some." },
+        "psi_high_pct": { "type": "number", "exclusiveMinimum": 0, "description": "Stalled share of the interval in percent from which a pressure.* level is high." }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A rule set must define every value; the built-in core pack does.",
+      "properties": {
+        "new_unit_step_ms": { "type": "integer", "minimum": 1, "description": "First sampling interval of a subject that just appeared or woke up." },
+        "new_unit_max_ms": { "type": "integer", "minimum": 1, "description": "Ceiling the doubling sampling interval reaches while a subject is new." },
+        "undecided_ms": { "type": "integer", "minimum": 1, "description": "Sampling interval of an active subject whose conclusions are still settling." },
+        "heartbeat_ms": { "type": "integer", "minimum": 1, "description": "Sampling interval of an active subject whose conclusions are stable." },
+        "gpu_refresh_ms": { "type": "integer", "minimum": 1, "description": "Minimum age of a task's DRM descriptor set before it is scanned again." },
+        "fallback_dwell_ms": { "type": "integer", "minimum": 0, "description": "Dwell of behaviour rules and scenario definitions that give none." },
+        "cooldown_ms": { "type": "integer", "minimum": 0, "description": "Minimum time a published value stays before a less urgent one may replace it." },
+        "quiet_ms": { "type": "integer", "minimum": 0, "description": "How long a less urgent or lateral proposal must persist before it is published." },
+        "system_dwell_ms": { "type": "integer", "minimum": 0, "description": "How long the focused subject and its scenario must be unchanged before the scenario becomes the system-wide one." },
+        "psi_window_ms": { "type": "integer", "enum": [2000, 4000, 6000, 8000, 10000], "description": "Window of the pressure triggers, in milliseconds: a multiple of two seconds, the only length an unprivileged process may register, and at most ten seconds." },
+        "psi_threshold_us": { "type": "integer", "exclusiveMinimum": 0, "description": "Stall time within the window that arms a pressure trigger." }
+      }
+    }
+  }
+}

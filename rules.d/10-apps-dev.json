@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "io.kleinia.apps.dev",
+  "scenarios": [
+    { "id": "build" },
+    { "id": "inference" },
+    { "id": "backup-transfer" }
+  ],
+  "apps": [
+    { "id": "build-tools", "match": { "comm": ["make", "ninja", "cmake", "meson", "gcc", "cc", "c++", "clang", "clang++", "ld", "rustc", "cargo", "go", "ld.lld", "mold", "ar"] }, "scenario": "build", "profile": "build", "confidence": 0.9 },
+    { "id": "inference-engines", "match_any": [ { "comm": ["llama-server", "llama-cli", "ollama", "vllm"] }, { "cmdline": "~llama\\.cpp" } ], "scenario": "inference", "confidence": 0.9 },
+    { "id": "transfer-tools", "match": { "comm": ["rsync", "dd", "cp", "mv", "tar", "borg", "scp", "sftp"] }, "scenario": "backup-transfer", "cpu": "background", "confidence": 0.8 }
+  ]
+}
