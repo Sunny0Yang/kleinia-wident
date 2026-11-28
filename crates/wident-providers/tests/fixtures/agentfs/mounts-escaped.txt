@@ -1,0 +1,2 @@
+/dev/mapper/example-root / ext4 rw,relatime 0 0
+agentfs /mnt/agent\040fs agentfs rw,relatime 0 0

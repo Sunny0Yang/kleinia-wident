@@ -1,0 +1,1 @@
+agentfs /mnt/a\4x agentfs rw,relatime 0 0

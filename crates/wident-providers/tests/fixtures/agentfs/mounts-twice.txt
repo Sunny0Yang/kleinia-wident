@@ -1,0 +1,2 @@
+agentfs /agent agentfs rw,relatime 0 0
+agentfs /other/agent agentfs rw,relatime 0 0

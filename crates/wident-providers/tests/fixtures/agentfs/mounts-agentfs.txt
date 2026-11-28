@@ -1,0 +1,7 @@
+sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+/dev/mapper/example-root / ext4 rw,relatime 0 0
+agentfs /agent agentfs rw,relatime 0 0
+tmpfs /mnt/my\040dir tmpfs rw,relatime 0 0
+tmpfs /agentfs/cache tmpfs rw,relatime 0 0
+/dev/agentfs /srv/data ext4 rw,relatime 0 0

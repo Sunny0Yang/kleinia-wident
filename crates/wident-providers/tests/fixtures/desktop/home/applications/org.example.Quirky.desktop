@@ -1,0 +1,11 @@
+﻿[Desktop Entry]
+# a comment
+   # an indented comment
+
+   Name   =  Quirky  
+Categories=First;
+Type=Application
+Categories=;;Utility;X-Quirky;
+[Desktop Action window]
+Categories=From-Other-Group;
+X-Kleinia-Workload=not-of-the-entry
