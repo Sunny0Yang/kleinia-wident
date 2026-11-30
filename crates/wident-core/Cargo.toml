@@ -1,0 +1,14 @@
+[package]
+name = "wident-core"
+description = "Pure decision core of the wident workload identification layer: subject registry, identity, sampling cadence and the publishing state machine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wident-model = { workspace = true }
+wident-rules = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+proptest = { workspace = true }
