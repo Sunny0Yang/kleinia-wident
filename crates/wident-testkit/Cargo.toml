@@ -1,0 +1,13 @@
+[package]
+name = "wident-testkit"
+description = "Replay and measurement support for the wident workload identification layer: virtual clock, scripted sources, traces and accuracy metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wident-model = { workspace = true }
+wident-core = { workspace = true }
+wident-rules = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
