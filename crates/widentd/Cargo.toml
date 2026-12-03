@@ -1,0 +1,31 @@
+[package]
+name = "widentd"
+description = "System daemon of the wident workload identification layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "widentd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "widentd"
+path = "src/main.rs"
+
+[dependencies]
+wident-model = { workspace = true }
+wident-rules = { workspace = true }
+wident-core = { workspace = true }
+wident-providers = { workspace = true }
+wident-testkit = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+libc = { workspace = true }
+zbus = { workspace = true }
+async-io = { workspace = true }
+async-channel = { workspace = true }
+futures-lite = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
