@@ -1,0 +1,19 @@
+[package]
+name = "wident-cli"
+description = "Command line tool of the wident workload identification layer: check rule packs, record and replay traces, ask the daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wident"
+path = "src/main.rs"
+
+[dependencies]
+wident-model = { workspace = true }
+wident-rules = { workspace = true }
+wident-testkit = { workspace = true }
+widentd = { path = "../widentd" }
+serde_json = { workspace = true }
+zbus = { workspace = true }
+libc = { workspace = true }
