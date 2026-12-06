@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.confidence-of-the-wrong-kind",
+  "apps": [ { "id": "x", "match": { "exe": "/usr/bin/x" }, "cpu": "interactive", "confidence": "high" } ] }

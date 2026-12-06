@@ -1,0 +1,26 @@
+# <id>: Categories=<categories> Exec=<first word of Exec>
+bluetooth-sendto: Categories=GTK;GNOME;Utility;FileTools; Exec=bluetooth-sendto
+btop: Categories=System;Monitor;ConsoleOnly; Exec=btop
+gcm-import: Categories=System; Exec=/usr/bin/gcm-import
+gcm-picker: Categories=GNOME;GTK;System; Exec=gcm-picker
+gnome-about-panel: Categories=GNOME;GTK;Settings;X-GNOME-Settings-Panel;X-GNOME-SystemSettings; Exec=gnome-control-center
+gnome-applications-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-AccountSettings; Exec=gnome-control-center
+gnome-background-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings; Exec=gnome-control-center
+gnome-bluetooth-panel: Categories=GTK;GNOME;Settings;X-GNOME-NetworkSettings;HardwareSettings;X-GNOME-Settings-Panel;X-GNOME-ConnectivitySettings; Exec=gnome-control-center
+gnome-color-panel: Categories=GNOME;GTK;Settings;X-GNOME-Settings-Panel;HardwareSettings;X-GNOME-DevicesSettings; Exec=gnome-control-center
+gnome-datetime-panel: Categories=GNOME;GTK;Settings;X-GNOME-Settings-Panel;X-GNOME-SystemSettings; Exec=gnome-control-center
+gnome-display-panel: Categories=GNOME;GTK;Settings;HardwareSettings;X-GNOME-Settings-Panel;X-GNOME-DevicesSettings; Exec=gnome-control-center
+gnome-keyboard-panel: Categories=GNOME;GTK;Settings;HardwareSettings;X-GNOME-Settings-Panel;X-GNOME-DevicesSettings; Exec=gnome-control-center
+gnome-mouse-panel: Categories=GNOME;GTK;Settings;HardwareSettings;X-GNOME-Settings-Panel;X-GNOME-DevicesSettings; Exec=gnome-control-center
+gnome-multitasking-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings; Exec=gnome-control-center
+gnome-network-panel: Categories=GNOME;GTK;Settings;HardwareSettings;X-GNOME-Settings-Panel;X-GNOME-ConnectivitySettings; Exec=gnome-control-center
+gnome-notifications-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings; Exec=gnome-control-center
+gnome-online-accounts-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-AccountSettings; Exec=gnome-control-center
+gnome-power-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-DevicesSettings; Exec=gnome-control-center
+gnome-printers-panel: Categories=GNOME;GTK;Settings;HardwareSettings;X-GNOME-Settings-Panel;X-GNOME-DevicesSettings; Exec=gnome-control-center
+gnome-privacy-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-AccountSettings; Exec=gnome-control-center
+gnome-region-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-SystemSettings; Exec=gnome-control-center
+gnome-search-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings; Exec=gnome-control-center
+gnome-sharing-panel: Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-AccountSettings; Exec=gnome-control-center
+gnome-software-local-file-flatpak: Categories=System; Exec=gnome-software
+gnome-software-local-file-fwupd: Categories=System; Exec=gnome-software

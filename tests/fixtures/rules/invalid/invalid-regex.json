@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.invalid-regex",
+  "apps": [ { "id": "x", "confidence": 0.5, "match": { "title": "~([a-z" }, "cpu": "interactive" } ] }

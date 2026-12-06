@@ -1,0 +1,1 @@
+{ "schema": 1, "id": "invalid.unknown-threshold", "thresholds": { "cpu_light_cores": 4.0, "cpu_heavy_cores": 1.0 } }

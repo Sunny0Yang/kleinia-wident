@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.name-rule-tests-behaviour",
+  "apps": [ { "id": "x", "confidence": 0.5, "match": { "cpu.cores": "many" }, "cpu": "throughput" } ] }

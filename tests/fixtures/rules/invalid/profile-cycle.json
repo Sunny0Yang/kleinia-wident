@@ -1,0 +1,5 @@
+{ "schema": 1, "id": "invalid.profile-cycle",
+  "profiles": [
+    { "id": "first", "extends": "second", "cpu": "interactive" },
+    { "id": "second", "extends": "first", "cpu": "throughput" }
+  ] }

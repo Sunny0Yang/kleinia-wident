@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.unknown-scenario-reference",
+  "apps": [ { "id": "x", "confidence": 0.5, "match": { "exe": "/usr/bin/x" }, "scenario": "telepathy" } ] }

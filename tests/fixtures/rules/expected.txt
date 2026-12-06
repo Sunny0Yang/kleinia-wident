@@ -1,0 +1,19 @@
+# What `wident lint --pack` must say about each pack under invalid/: the
+# file, a colon, and a text the refusal has to contain. Every pack there is
+# wrong in exactly one way, and the text names that way.
+condition-free-match.json: needs a non-empty match object
+confidence-of-the-wrong-kind.json: invalid type: string "high", expected f64
+invalid-regex.json: Unmatched [
+name-rule-tests-behaviour.json: "cpu.cores" is not an identity attribute
+no-id.json: missing field `id`
+not-json.json: not a rule pack
+pressure-window.json: psi_window_ms must be a multiple of 2000
+profile-cycle.json: is part of a cycle of extends
+rule-without-effect.json: declares no scenario, profile or need
+thresholds-out-of-order.json: threshold cpu_idle_cores must be below the threshold above it
+unknown-attribute.json: unknown attribute "colour"
+unknown-axis-value.json: unknown variant `turbo`
+unknown-profile-reference.json: profile "snappy" is not declared
+unknown-scenario-reference.json: scenario "telepathy" is not declared
+unknown-section.json: unknown field `vibes`
+unknown-threshold.json: unknown field `cpu_light_cores`

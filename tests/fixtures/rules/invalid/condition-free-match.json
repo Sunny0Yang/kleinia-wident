@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.condition-free-match",
+  "apps": [ { "id": "x", "confidence": 0.5, "match": {}, "cpu": "interactive" } ] }

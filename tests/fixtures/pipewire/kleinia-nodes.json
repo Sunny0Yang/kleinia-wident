@@ -1,0 +1,236 @@
+[
+ {
+  "id": 30,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "state": "suspended",
+   "props": {
+    "factory.name": "support.node.driver",
+    "node.name": "Dummy-Driver",
+    "object.id": 30,
+    "object.serial": 30
+   }
+  }
+ },
+ {
+  "id": 31,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "state": "suspended",
+   "props": {
+    "factory.name": "support.node.driver",
+    "node.name": "Freewheel-Driver",
+    "object.id": 31,
+    "object.serial": 31
+   }
+  }
+ },
+ {
+  "id": 33,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "uresourced",
+    "application.process.binary": "uresourced",
+    "application.process.id": 3337,
+    "object.id": 33,
+    "object.serial": 33,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3337,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 34,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "WirePlumber",
+    "application.process.binary": "wireplumber",
+    "application.process.id": 3369,
+    "object.id": 34,
+    "object.serial": 34,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3369,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 43,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "WirePlumber [client]",
+    "application.process.binary": "wireplumber",
+    "application.process.id": 3369,
+    "object.id": 43,
+    "object.serial": 43,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3369,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 44,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "state": "suspended",
+   "props": {
+    "client.id": 34,
+    "factory.name": "api.alsa.seq.bridge",
+    "media.class": "Midi/Bridge",
+    "node.name": "Midi-Bridge",
+    "object.id": 44,
+    "object.serial": 44
+   }
+  }
+ },
+ {
+  "id": 47,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "state": "suspended",
+   "props": {
+    "client.id": 43,
+    "factory.name": "api.bluez5.midi.node",
+    "media.class": "Midi/Bridge",
+    "node.description": "BLE MIDI 1",
+    "node.name": "bluez_midi.server",
+    "object.id": 47,
+    "object.serial": 47
+   }
+  }
+ },
+ {
+  "id": 50,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "pipewire",
+    "application.process.binary": "pipewire",
+    "application.process.id": 3682,
+    "object.id": 50,
+    "object.serial": 50,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3682,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 51,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "GNOME Volume Control Media Keys",
+    "application.process.binary": "gsd-media-keys",
+    "application.process.id": 3480,
+    "object.id": 51,
+    "object.serial": 51,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3682,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 52,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "state": "suspended",
+   "props": {
+    "client.id": 50,
+    "factory.name": "support.null-audio-sink",
+    "media.class": "Audio/Sink",
+    "node.description": "Dummy Output",
+    "node.name": "auto_null",
+    "object.id": 52,
+    "object.serial": 52
+   }
+  }
+ },
+ {
+  "id": 57,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "gnome-shell",
+    "application.process.binary": "gnome-shell",
+    "application.process.id": 3354,
+    "object.id": 57,
+    "object.serial": 57,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3354,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 58,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "GNOME Shell Volume Control",
+    "application.process.binary": "gnome-shell",
+    "application.process.id": 3354,
+    "object.id": 58,
+    "object.serial": 58,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3682,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 59,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "xdg-desktop-portal",
+    "application.process.binary": "xdg-desktop-portal",
+    "application.process.id": 3686,
+    "object.id": 59,
+    "object.serial": 60,
+    "pipewire.access": "unrestricted",
+    "pipewire.access.effective": "unrestricted",
+    "pipewire.sec.pid": 3686,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ },
+ {
+  "id": 60,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "state": null,
+   "props": {
+    "application.name": "pw-dump",
+    "application.process.binary": "pw-dump",
+    "application.process.id": 6320,
+    "object.id": 60,
+    "object.serial": 63,
+    "pipewire.access": "unrestricted",
+    "pipewire.sec.pid": 6320,
+    "pipewire.sec.uid": 1000
+   }
+  }
+ }
+]

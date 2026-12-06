@@ -1,0 +1,107 @@
+
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+  <interface name="io.kleinia.Classify1">
+    <!--
+     Every tracked subject, sorted.
+     -->
+    <method name="ListSubjects">
+      <arg type="as" direction="out"/>
+    </method>
+    <!--
+     The profile of one subject, as JSON.
+     -->
+    <method name="GetProfile">
+      <arg name="unit" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <!--
+     The system-wide state, as JSON.
+     -->
+    <method name="GetSystemState">
+      <arg type="s" direction="out"/>
+    </method>
+    <!--
+     What the daemon did and what it cost.
+     -->
+    <method name="GetStats">
+      <arg type="a{sv}" direction="out"/>
+    </method>
+    <!--
+     The profile a subject with these identity attributes would have,
+     as JSON, without looking at anything running. The keys are identity
+     attributes: `desktop_id`, `flatpak_id`, `unit`, `exe`, `comm` and
+     the like.
+     -->
+    <method name="Resolve">
+      <arg name="keys" type="a{ss}" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <!--
+     Reads the rule packs and the desktop entries again. Needs root.
+     -->
+    <method name="Reload">
+    </method>
+    <!--
+     A published value of a subject's profile changed.
+     -->
+    <signal name="ProfileChanged">
+      <arg name="unit" type="s"/>
+      <arg name="profile" type="s"/>
+      <arg name="stamp" type="t"/>
+    </signal>
+    <!--
+     A subject ended.
+     -->
+    <signal name="SubjectRemoved">
+      <arg name="unit" type="s"/>
+      <arg name="stamp" type="t"/>
+    </signal>
+    <!--
+     The system-wide state changed.
+     -->
+    <signal name="SystemChanged">
+      <arg name="state" type="s"/>
+      <arg name="stamp" type="t"/>
+    </signal>
+    <!--
+     The version of the profile format.
+     -->
+    <property name="SchemaVersion" type="u" access="read"/>
+  </interface>
+  <interface name="org.freedesktop.DBus.Introspectable">
+    <method name="Introspect">
+      <arg type="s" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.freedesktop.DBus.Peer">
+    <method name="Ping">
+    </method>
+    <method name="GetMachineId">
+      <arg type="s" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.freedesktop.DBus.Properties">
+    <method name="Get">
+      <arg name="interface_name" type="s" direction="in"/>
+      <arg name="property_name" type="s" direction="in"/>
+      <arg type="v" direction="out"/>
+    </method>
+    <method name="Set">
+      <arg name="interface_name" type="s" direction="in"/>
+      <arg name="property_name" type="s" direction="in"/>
+      <arg name="value" type="v" direction="in"/>
+    </method>
+    <method name="GetAll">
+      <arg name="interface_name" type="s" direction="in"/>
+      <arg type="a{sv}" direction="out"/>
+    </method>
+    <signal name="PropertiesChanged">
+      <arg name="interface_name" type="s"/>
+      <arg name="changed_properties" type="a{sv}"/>
+      <arg name="invalidated_properties" type="as"/>
+    </signal>
+  </interface>
+</node>
+

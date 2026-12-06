@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.unknown-attribute",
+  "apps": [ { "id": "x", "confidence": 0.5, "match": { "colour": "red" }, "cpu": "interactive" } ] }

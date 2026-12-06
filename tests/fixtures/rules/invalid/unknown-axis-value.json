@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.unknown-axis-value",
+  "apps": [ { "id": "x", "confidence": 0.5, "match": { "exe": "/usr/bin/x" }, "cpu": "turbo" } ] }

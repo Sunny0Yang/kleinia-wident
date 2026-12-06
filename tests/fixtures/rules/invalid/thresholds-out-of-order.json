@@ -1,0 +1,2 @@
+{ "schema": 1, "id": "invalid.thresholds-out-of-order",
+  "thresholds": { "cpu_idle_cores": 4.0, "cpu_multi_cores": 1.0 } }
