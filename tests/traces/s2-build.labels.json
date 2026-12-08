@@ -1,0 +1,20 @@
+{
+ "schema": 1,
+ "trace": "s2-build.jsonl",
+ "labels": [
+  {
+   "unit": "user-1000/wident-s2-build.scope",
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "cpu": "throughput",
+   "io": "latency",
+   "mem": "stable",
+   "scenario": "build",
+   "origin": "name",
+   "from_ms": 12018,
+   "to_ms": 57540
+  }
+ ]
+}

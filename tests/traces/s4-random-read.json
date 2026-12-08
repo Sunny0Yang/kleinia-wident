@@ -1,0 +1,23 @@
+{
+ "subject": "wident-s4-random.scope",
+ "workload": "workloads/s4-random-read.sh",
+ "lead_ms": 12000,
+ "tail_ms": 8000,
+ "labels": [
+  {
+   "after_start_ms": 4000,
+   "before_end_ms": 1000,
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "io": "latency",
+   "scenario": "unknown"
+  }
+ ],
+ "recorded": {
+  "origin_ms": 12435,
+  "length_ms": 60044,
+  "unit": null
+ }
+}

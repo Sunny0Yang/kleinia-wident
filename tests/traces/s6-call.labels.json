@@ -1,0 +1,19 @@
+{
+ "schema": 1,
+ "trace": "s6-call.jsonl",
+ "labels": [
+  {
+   "unit": "user-1000/wident-s6-call.scope",
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "cpu": "interactive",
+   "io": "latency",
+   "mem": "stable",
+   "scenario": "video-call",
+   "from_ms": 12515,
+   "to_ms": 41551
+  }
+ ]
+}

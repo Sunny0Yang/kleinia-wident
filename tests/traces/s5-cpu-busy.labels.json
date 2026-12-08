@@ -1,0 +1,19 @@
+{
+ "schema": 1,
+ "trace": "s5-cpu-busy.jsonl",
+ "labels": [
+  {
+   "unit": "user-1000/wident-s5-cpu.scope",
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "cpu": "throughput",
+   "io": "unknown",
+   "mem": "stable",
+   "scenario": "batch-compute",
+   "from_ms": 12010,
+   "to_ms": 51085
+  }
+ ]
+}

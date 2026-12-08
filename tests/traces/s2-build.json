@@ -1,0 +1,25 @@
+{
+ "subject": "wident-s2-build.scope",
+ "workload": "workloads/s2-build.sh",
+ "lead_ms": 12000,
+ "tail_ms": 8000,
+ "labels": [
+  {
+   "after_start_ms": 0,
+   "before_end_ms": 1000,
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "cpu": "throughput",
+   "io": "latency",
+   "mem": "stable",
+   "scenario": "build",
+   "origin": "name"
+  }
+ ],
+ "recorded": {
+  "origin_ms": 12018,
+  "length_ms": 46522
+ }
+}

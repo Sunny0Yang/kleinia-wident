@@ -1,0 +1,66 @@
+{"t":2251471058356,"e":{"kind":"source_status","source":"acb","health":"unavailable","detail":"agentfs is not mounted; published agents are not known"}}
+{"t":2251471060361,"e":{"kind":"focus_lost","uid":1000}}
+{"t":2251471060369,"e":{"kind":"source_status","source":"focus","health":"unavailable","detail":"user 1000 publishes no focus: the desktop extension does not run"}}
+{"t":2251471063220,"e":{"kind":"manager_up","manager":"user@1000"}}
+{"t":2251471063836,"e":{"kind":"manager_up","manager":"system"}}
+{"t":2251471064142,"e":{"kind":"source_status","source":"psi","health":"degraded","detail":"a cgroup pressure trigger cannot be registered: the daemon may not (Permission denied (os error 13))"}}
+{"t":2251471065393,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471066233,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471066261,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471076931,"e":{"kind":"desktop_info","entry":{"desktop_id":"org.gnome.Evolution-alarm-notify","categories":[],"workload":null}}}
+{"t":2251471077222,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471078956,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471079562,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471080520,"e":{"kind":"desktop_info","entry":{"desktop_id":"zcode","categories":["Development"],"workload":null}}}
+{"t":2251471096854,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471097542,"e":{"kind":"desktop_info","entry":null}}
+{"t":2251471166507,"e":{"kind":"source_status","source":"drm","health":"degraded","detail":"the DRM descriptors of a process cannot be listed: the daemon may not (Permission denied (os error 13))"}}
+{"t":2251471264284,"e":{"kind":"source_status","source":"rpm","health":"unavailable","detail":"/usr/bin/rpm does not exist, so no package is known"}}
+{"t":2251471821019,"e":{"kind":"pressure","scope":{"scope":"system","resource":"io"}}}
+{"t":2251471821028,"e":{"kind":"pressure","scope":{"scope":"system","resource":"cpu"}}}
+{"t":2251473869068,"e":{"kind":"pressure","scope":{"scope":"system","resource":"io"}}}
+{"t":2251473869106,"e":{"kind":"pressure","scope":{"scope":"system","resource":"memory"}}}
+{"t":2251473869106,"e":{"kind":"pressure","scope":{"scope":"system","resource":"cpu"}}}
+{"t":2251483594827,"e":{"kind":"unit_appeared","manager":"user@1000","unit":"wident-s6-call.scope","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","main_pid":null}}
+{"t":2251483594912,"e":{"kind":"task_list","manager":"user@1000","unit":"wident-s6-call.scope","pids":[2073931]}}
+{"t":2251483595009,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":182,"cpu_some_total_usec":0,"cpu_full_total_usec":0,"io_some_total_usec":0,"io_full_total_usec":0,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":524288,"io":null}}}
+{"t":2251483595396,"e":{"kind":"task_seen","task":{"pid":2073931,"start_ticks":225148357},"comm":"bash","exe":"/usr/bin/bash","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","env":{}}}
+{"t":2251483595581,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":363,"cpu_some_total_usec":0,"cpu_full_total_usec":0,"io_some_total_usec":0,"io_full_total_usec":0,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":524288,"io":null}}}
+{"t":2251483596428,"e":{"kind":"task_seen","task":{"pid":2073932,"start_ticks":225148359},"comm":"bash","exe":"/usr/bin/bash","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","env":{}}}
+{"t":2251483596558,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":1419,"cpu_some_total_usec":0,"cpu_full_total_usec":0,"io_some_total_usec":0,"io_full_total_usec":0,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":1564672,"io":null}}}
+{"t":2251483596581,"e":{"kind":"task_seen","task":{"pid":2073933,"start_ticks":225148359},"comm":"bash","exe":"/usr/bin/bash","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","env":{}}}
+{"t":2251483596660,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":1419,"cpu_some_total_usec":0,"cpu_full_total_usec":0,"io_some_total_usec":0,"io_full_total_usec":0,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":2088960,"io":null}}}
+{"t":2251483596695,"e":{"kind":"task_seen","task":{"pid":2073934,"start_ticks":225148359},"comm":"bash","exe":"/usr/bin/bash","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","env":{}}}
+{"t":2251483596818,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":2024,"cpu_some_total_usec":0,"cpu_full_total_usec":0,"io_some_total_usec":0,"io_full_total_usec":0,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":2019328,"io":null}}}
+{"t":2251483596963,"e":{"kind":"task_seen","task":{"pid":2073934,"start_ticks":225148359},"comm":"sleep","exe":"/usr/lib/cargo/bin/coreutils/sleep","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","env":{}}}
+{"t":2251483597068,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":3288,"cpu_some_total_usec":0,"cpu_full_total_usec":0,"io_some_total_usec":0,"io_full_total_usec":0,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":1810432,"io":null}}}
+{"t":2251483605454,"e":{"kind":"task_seen","task":{"pid":2073933,"start_ticks":225148359},"comm":"pw-cat","exe":"/usr/bin/pw-cat","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","env":{}}}
+{"t":2251483605509,"e":{"kind":"task_seen","task":{"pid":2073932,"start_ticks":225148359},"comm":"pw-cat","exe":"/usr/bin/pw-cat","cgroup":"/user.slice/user-1000.slice/user@1000.service/app.slice/wident-s6-call.scope","env":{}}}
+{"t":2251483605697,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":5661,"cpu_some_total_usec":3,"cpu_full_total_usec":3,"io_some_total_usec":7679,"io_full_total_usec":7679,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":3559424,"io":null}}}
+{"t":2251483614976,"e":{"kind":"audio","node":217,"media_class":"Stream/Input/Audio","uid":1000,"pid":2073933,"app_id":null,"role":"Communication","category":"Capture","live":true,"direction":"capture","state":"suspended"}}
+{"t":2251483615062,"e":{"kind":"audio","node":342,"media_class":"Stream/Output/Audio","uid":1000,"pid":2073932,"app_id":null,"role":"Communication","category":"Playback","live":true,"direction":"playback","state":"suspended"}}
+{"t":2251483615193,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":13292,"cpu_some_total_usec":35,"cpu_full_total_usec":12,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":6459392,"io":null}}}
+{"t":2251483679387,"e":{"kind":"audio","node":217,"media_class":"Stream/Input/Audio","uid":1000,"pid":2073933,"app_id":null,"role":"Communication","category":"Capture","live":true,"direction":"capture","state":"running"}}
+{"t":2251483679673,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":14965,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7368704,"io":null}}}
+{"t":2251483682992,"e":{"kind":"audio","node":342,"media_class":"Stream/Output/Audio","uid":1000,"pid":2073932,"app_id":null,"role":"Communication","category":"Playback","live":true,"direction":"playback","state":"running"}}
+{"t":2251483683164,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":16097,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7573504,"io":null}}}
+{"t":2251483784040,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":16345,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7831552,"io":null}}}
+{"t":2251483984548,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":16756,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7659520,"io":null}}}
+{"t":2251484184751,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":17060,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7909376,"io":null}}}
+{"t":2251484385103,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":17536,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7909376,"io":null}}}
+{"t":2251484585458,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":17909,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7950336,"io":null}}}
+{"t":2251484679973,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":18062,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7950336,"io":null}}}
+{"t":2251484880860,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":18463,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7720960,"io":null}}}
+{"t":2251484985149,"e":{"kind":"sample","manager":"user@1000","unit":"wident-s6-call.scope","stat":{"cpu_usage_usec":18663,"cpu_some_total_usec":47,"cpu_full_total_usec":24,"io_some_total_usec":12675,"io_full_total_usec":12675,"mem_some_total_usec":0,"mem_full_total_usec":0,"memory_current":7720960,"io":null}}}
+{"t":2251513599592,"e":{"kind":"task_gone","task":{"pid":2073934,"start_ticks":225148359}}}
+{"t":2251513600815,"e":{"kind":"task_gone","task":{"pid":2073933,"start_ticks":225148359}}}
+{"t":2251513600838,"e":{"kind":"task_gone","task":{"pid":2073932,"start_ticks":225148359}}}
+{"t":2251513601255,"e":{"kind":"task_gone","task":{"pid":2073931,"start_ticks":225148357}}}
+{"t":2251513601369,"e":{"kind":"audio","node":342,"media_class":"Stream/Output/Audio","uid":1000,"pid":2073932,"app_id":null,"role":"Communication","category":"Playback","live":true,"direction":"playback","state":"suspended"}}
+{"t":2251513601384,"e":{"kind":"audio_removed","uid":1000,"node":342}}
+{"t":2251513601401,"e":{"kind":"audio","node":217,"media_class":"Stream/Input/Audio","uid":1000,"pid":2073933,"app_id":null,"role":"Communication","category":"Capture","live":true,"direction":"capture","state":"suspended"}}
+{"t":2251513601405,"e":{"kind":"audio_removed","uid":1000,"node":217}}
+{"t":2251513601725,"e":{"kind":"pressure","scope":{"scope":"subject","manager":"user@1000","unit":"wident-s6-call.scope","resource":"io"}}}
+{"t":2251513609172,"e":{"kind":"pressure","scope":{"scope":"subject","manager":"user@1000","unit":"wident-s6-call.scope","resource":"memory"}}}
+{"t":2251513617178,"e":{"kind":"pressure","scope":{"scope":"subject","manager":"user@1000","unit":"wident-s6-call.scope","resource":"cpu"}}}
+{"t":2251513625446,"e":{"kind":"unit_removed","manager":"user@1000","unit":"wident-s6-call.scope"}}

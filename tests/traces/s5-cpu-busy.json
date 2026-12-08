@@ -1,0 +1,24 @@
+{
+ "subject": "wident-s5-cpu.scope",
+ "workload": "workloads/s5-cpu-busy.sh",
+ "lead_ms": 12000,
+ "tail_ms": 8000,
+ "labels": [
+  {
+   "after_start_ms": 0,
+   "before_end_ms": 1000,
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "cpu": "throughput",
+   "io": "unknown",
+   "mem": "stable",
+   "scenario": "batch-compute"
+  }
+ ],
+ "recorded": {
+  "origin_ms": 12010,
+  "length_ms": 40075
+ }
+}

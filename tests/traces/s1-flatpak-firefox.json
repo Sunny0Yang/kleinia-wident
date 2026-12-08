@@ -1,0 +1,22 @@
+{
+ "subject": "app-flatpak-org.mozilla.firefox-*",
+ "workload": "workloads/s1-flatpak-firefox.sh",
+ "lead_ms": 12000,
+ "tail_ms": 8000,
+ "labels": [
+  {
+   "after_start_ms": 5000,
+   "before_end_ms": 1000,
+   "identity": {
+    "launch": "flatpak",
+    "desktop_id": "org.mozilla.firefox"
+   },
+   "attention": "unknown"
+  }
+ ],
+ "recorded": {
+  "origin_ms": 12021,
+  "length_ms": 20160,
+  "unit": "app-flatpak-org.mozilla.firefox-3454368910.scope"
+ }
+}

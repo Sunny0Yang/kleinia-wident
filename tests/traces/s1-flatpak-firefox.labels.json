@@ -1,0 +1,16 @@
+{
+ "schema": 1,
+ "trace": "s1-flatpak-firefox.jsonl",
+ "labels": [
+  {
+   "unit": "user-1000/app-flatpak-org.mozilla.firefox-3454368910.scope",
+   "identity": {
+    "launch": "flatpak",
+    "desktop_id": "org.mozilla.firefox"
+   },
+   "attention": "unknown",
+   "from_ms": 17021,
+   "to_ms": 31181
+  }
+ ]
+}

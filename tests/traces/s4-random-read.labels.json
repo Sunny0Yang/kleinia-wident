@@ -1,0 +1,17 @@
+{
+ "schema": 1,
+ "trace": "s4-random-read.jsonl",
+ "labels": [
+  {
+   "unit": "user-1000/wident-s4-random.scope",
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "io": "latency",
+   "scenario": "unknown",
+   "from_ms": 16435,
+   "to_ms": 71479
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "schema": 1,
+ "trace": "s3-stream-read.jsonl",
+ "labels": [
+  {
+   "unit": "user-1000/wident-s3-stream.scope",
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "io": "stream-read",
+   "mem": "streaming",
+   "scenario": "unknown",
+   "from_ms": 16446,
+   "to_ms": 71530
+  }
+ ]
+}

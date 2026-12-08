@@ -1,0 +1,24 @@
+{
+ "subject": "wident-s3-stream.scope",
+ "workload": "workloads/s3-stream-read.sh",
+ "lead_ms": 12000,
+ "tail_ms": 8000,
+ "labels": [
+  {
+   "after_start_ms": 4000,
+   "before_end_ms": 1000,
+   "identity": {
+    "launch": "session"
+   },
+   "attention": "unknown",
+   "io": "stream-read",
+   "mem": "streaming",
+   "scenario": "unknown"
+  }
+ ],
+ "recorded": {
+  "origin_ms": 12446,
+  "length_ms": 60084,
+  "unit": null
+ }
+}
