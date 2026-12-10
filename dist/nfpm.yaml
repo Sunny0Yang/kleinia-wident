@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 The Kleinia Authors
 #
-# RPM packaging declaration. Inputs come only from whitelisted skeleton dirs:
-# ./wident/ (the Python package, incl. rules.d/) and ./dist/ (CLI wrapper).
+# RPM packaging declaration. Inputs come only from the staged tree under
+# ./build-out/ (built and staged by `just package`); Cargo sources are never
+# packaged.
 name: kleinia-wident
 arch: amd64
 platform: linux
@@ -11,16 +12,29 @@ section: admin
 priority: optional
 maintainer: The Kleinia Authors <release@kleinia.io>
 description: |
-  Kleinia wident: application workload identification (training-free,
-  rule/data-driven, read-only). Infers per-process and per-application
-  workload archetypes from deterministic evidence (process identity, desktop
-  focus, audio stream roles, per-engine GPU usage, cheap behavioral counters,
-  PSI) and emits decision records with confidence and evidence summaries.
-  Identification only; policy switching lives in kleinia-schedmgr.
+  Kleinia wident: workload identification for the Kleinia scheduling
+  domains. The widentd daemon identifies what every systemd unit is and
+  needs (identity, CPU, IO and page-cache needs, attention, scenario) from
+  names first and behaviour second, and publishes profiles over D-Bus
+  (io.kleinia.Wident). The wident tool lints rule packs, records and replays
+  traces, and queries the daemon. Identification only; policy switching
+  lives in kleinia-schedmgr.
 homepage: https://kleinia.io
 license: Apache-2.0
+depends:
+  - pipewire-libs
 contents:
-  - src: wident/**
-    dst: /usr/lib/kleinia/wident
-  - src: dist/wident
+  - src: build-out/stage/usr/bin/widentd
+    dst: /usr/bin/widentd
+  - src: build-out/stage/usr/bin/wident
     dst: /usr/bin/wident
+  - src: build-out/stage/usr/lib/systemd/system/kleinia-widentd.service
+    dst: /usr/lib/systemd/system/kleinia-widentd.service
+  - src: build-out/stage/usr/share/dbus-1/system.d/io.kleinia.Wident.conf
+    dst: /usr/share/dbus-1/system.d/io.kleinia.Wident.conf
+  # rule packs are data: any RPM may drop its own into this directory
+  - src: build-out/stage/usr/lib/kleinia/wident/rules.d
+    dst: /usr/lib/kleinia/wident/rules.d
+  # the administrator's layer, higher precedence than the vendor layer
+  - type: dir
+    dst: /etc/kleinia/wident/rules.d

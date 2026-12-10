@@ -9,27 +9,54 @@ default: build
 # Package version (tag-driven; short sha until the first tag exists)
 version := `git describe --tags --always 2>/dev/null || echo 0.1.0`
 
-# Syntax-compile the Python package and tests (pure-Python build semantics).
-# PYTHONPYCACHEPREFIX redirects all bytecode into ./build-out/pycache so the
-# source tree stays free of __pycache__.
+# Build the daemon and the command line tool into ./build-out/
 build:
-    mkdir -p build-out
-    PYTHONPYCACHEPREFIX=./build-out/pycache python3 -m compileall -q wident tests
+	CARGO_TARGET_DIR=./build-out/target cargo build --release
+	mkdir -p build-out
+	cp build-out/target/release/widentd build-out/target/release/wident build-out/
 
-# Run the unittest suite (fixture-driven; the repo uses stdlib unittest only)
+# Run the workspace test suite (unit, integration and replay tests; live
+# tests are #[ignore]d, run them with
+# `cargo test -p wident-providers -- --ignored --nocapture`), then the
+# end-to-end test of the replay mode on a private bus
+# (tests/e2e-replay.sh prints SKIPPED and exits 0 when no private bus is available),
+# then every recorded trace against the profiles frozen for it (tests/traces.sh)
 test: build
-    PYTHONPYCACHEPREFIX=./build-out/pycache python3 -m unittest discover -s tests -v
+	CARGO_TARGET_DIR=./build-out/target cargo test
+	tests/e2e-replay.sh
+	tests/traces.sh
 
-# Package the wident package directory and CLI wrapper into an RPM
+# The gate for a change to the rule packs: the schema by an independent
+# validator, the daemon's own loading, that a pack which must be refused
+# is (tests/rules.sh needs `pip install check-jsonschema`), and that the
+# recorded traces still amount to what is frozen for them (tests/traces.sh)
+lint-rules: build
+	tests/rules.sh
+	tests/traces.sh
+
+# Package the daemon, the tool, the unit, the bus policy and the rule packs
+# into an RPM. packaging/install-destdir.sh stages everything under
+# ./build-out/stage/ (fresh each run); dist/nfpm.yaml packs the stage
 # (version is rendered from git into a transient root-level config)
 package: build
-    sed "s/{{"{{PKG_VERSION}}"}}/{{version}}/" dist/nfpm.yaml > .nfpm.rendered.yaml
-    nfpm pkg -f .nfpm.rendered.yaml -p rpm -t build-out/
-    rm -f .nfpm.rendered.yaml
+	rm -rf build-out/stage
+	DESTDIR="$PWD/build-out/stage" ./packaging/install-destdir.sh
+	sed "s/{{"{{PKG_VERSION}}"}}/{{version}}/" dist/nfpm.yaml > .nfpm.rendered.yaml
+	nfpm pkg -f .nfpm.rendered.yaml -p rpm -t build-out/
+	rm -f .nfpm.rendered.yaml
 
 # Build the OCI image (embeds the RPM via dist/Containerfile) into the local store
 image:
-    podman build -f dist/Containerfile -t localhost/kleinia/kleinia-wident:{{version}} .
+	podman build -f dist/Containerfile -t localhost/kleinia/kleinia-wident:{{version}} .
+
+# Build the RPM-carrier OCI image (FROM scratch carrying /rpms/*.rpm) consumed
+# by the kleinia assembly repo
+artifact:
+	podman build -f dist/Containerfile --target artifacts -t localhost/kleinia/kleinia-wident:rpm .
+
+# Publish the artifact image ($KLN_REGISTRY contract, default ghcr.io/<owner>)
+push:
+	bash scripts/push.sh
 
 clean:
-    rm -rf build-out
+	rm -rf build-out

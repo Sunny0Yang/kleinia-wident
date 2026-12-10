@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 The Kleinia Authors
+[Unit]
+Description=Kleinia workload identification
+# The daemon talks to PID 1's manager and to logind on the system bus.
+After=dbus-broker.service
+[Service]
+Type=dbus
+BusName=io.kleinia.Wident
+ExecStart=/usr/bin/widentd
+Restart=on-failure
+RestartSec=2
+
+# The daemon identifies workloads; it never switches a policy. The four
+# capabilities it keeps are all it needs:
+#   CAP_SYS_PTRACE  reading the environment, the executable link and the
+#                   descriptor table of other users' processes
+#   CAP_SETUID      the relay child that connects to a user's session bus
+#   CAP_SETGID      drops to that user's identity first
+#   CAP_DAC_OVERRIDE  the files and sockets of a logged-in user belong to
+#                   that user: the pressure files of the cgroups delegated
+#                   to the user, the user's PipeWire socket, the descriptor
+#                   directory of the user's processes. Root without it is
+#                   refused all three, and every desktop application would
+#                   be identified without pressure, sound and GPU.
+# No CAP_SYS_ADMIN, no CAP_BPF, no CAP_NET_ADMIN (the process-events
+# connector accepts unprivileged listeners) and no CAP_SYS_RESOURCE
+# (pressure triggers use the two-second window an unprivileged process may
+# register).
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# D-Bus over Unix sockets and the process-events connector over netlink
+# are the only kinds of sockets it opens.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryDenyWriteExecute=yes
+# One pid file descriptor per tracked task and up to three pressure
+# triggers per subject.
+LimitNOFILE=65536
+UMask=0077
+
+# Read-only everywhere: the daemon writes nothing to the file system. The
+# one write it performs goes to the kernel, through the pressure files.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+# Registering a pressure trigger is a write to a cgroup pressure file, so
+# the cgroup filesystem is the one place under /sys that stays writable.
+# Nothing else is written there: an strace audit of a full scenario run
+# lists the pressure files as the only write targets outside the daemon's
+# own sockets.
+ReadWritePaths=/sys/fs/cgroup
+# PrivateUsers and ProtectControlGroups are deliberately not set: the
+# process-events connector and the session bus relay both require the
+# initial user namespace, and /proc must stay visible to every user.
+
+[Install]
+WantedBy=multi-user.target
