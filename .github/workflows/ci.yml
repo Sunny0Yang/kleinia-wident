@@ -1,18 +1,30 @@
-# CI: unified build interface + secret scan (self-hosted minimal workflow).
+# CI: build, test and package; the gate for the rule packs; a secret scan.
+# The scenarios in a kleinia image run by hand or nightly, on a self-hosted
+# runner that can reach a guest of that image (tests/vm/run.sh).
+
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
 
 jobs:
   build-test-package:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install just + nfpm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install just, nfpm and what the build and the tests need
         run: |
           set -eu
+          sudo apt-get update
+          # libclang-dev: bindgen generates the PipeWire bindings at build time
+          # dbus-broker: tests/e2e-replay.sh gets its private bus
+          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pkg-config dbus-broker
           curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
           tar -xzf just.tgz just && sudo install -m 0755 just /usr/local/bin/just
           curl -fsSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
@@ -24,7 +36,30 @@ jobs:
       - name: just package
         run: just package
 
+  # A rule pack that is wrong must be refused, here as in the daemon: by the
+  # schema, by an independent validator, and with the reason.
+  rules:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install just, the validator and what the build needs
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pkg-config
+          pip install check-jsonschema
+          curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf just.tgz just && sudo install -m 0755 just /usr/local/bin/just
+      - name: just lint-rules
+        run: just lint-rules
+
   gitleaks:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,3 +72,29 @@ jobs:
           tar -xzf gitleaks.tgz gitleaks && sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
       - name: Secret scan
         run: gitleaks detect --source . --redact
+
+  # The scenarios of a kleinia image and the idle overhead, in a guest the
+  # runner reaches over SSH (see tests/vm/run.sh). Not on every change: it
+  # takes the guest ten idle minutes and a machine of its own.
+  vm:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, kleinia-vm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install just and what the build needs
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pkg-config
+          curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf just.tgz just && sudo install -m 0755 just /usr/local/bin/just
+      - name: just build
+        run: just build
+      - name: Scenarios and the idle overhead in the image
+        env:
+          WIDENT_VM_HOST: ${{ vars.WIDENT_VM_HOST }}
+          WIDENT_VM_USER: ${{ vars.WIDENT_VM_USER }}
+          WIDENT_VM_KEY: ${{ vars.WIDENT_VM_KEY }}
+          WIDENT_VM_SUDO: ${{ secrets.WIDENT_VM_SUDO }}
+        run: tests/vm/run.sh --idle
