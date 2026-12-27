@@ -8,7 +8,7 @@ mod support;
 
 use support::{
     agents, axis, audio, audio_of, audio_removed, changed, commands, focus, gpu_render, id, key_values, sample,
-    system_changes, task, task_seen, unit_appeared, windows, Driver, Growth, MS, UNKNOWN,
+    system_changes, task, task_seen, unit_appeared, watches, windows, Driver, Growth, MS, UNKNOWN,
 };
 use wident_core::Output;
 use wident_model::{
@@ -1446,4 +1446,127 @@ fn node_ids_belong_to_the_user_whose_daemon_reported_them() {
     driver.feed(9, Event::AudioRemoved { uid: 1001, node: 8 });
     assert_eq!(roles(&driver, USER, mine), serde_json::Value::Null);
     assert_eq!(driver.engine.counts().subjects, 2);
+}
+
+#[test]
+fn a_unit_with_a_tracked_subject_below_it_publishes_its_identity_only() {
+    // The cgroup of the user manager's own unit is read like any other
+    // unit's — but it holds every session's work, and a reading of it is
+    // the sum of its descendants' counters. While a tracked subject lives
+    // inside it, the unit publishes its identity only.
+    let parent = "user@1000.service";
+    let parent_cgroup = "/user.slice/user-1000.slice/user@1000.service";
+    let child = "app-gnome-x-42.scope";
+    let child_cgroup = format!("{parent_cgroup}/app.slice/{child}");
+    let mut driver = Driver::new();
+    driver.growing(SYSTEM, parent, Growth::cores(2.0));
+    let outputs = driver.feed(0, unit_appeared(SYSTEM, parent, parent_cgroup));
+    assert_eq!(sample_requests(&outputs), 1, "on its own it is a leaf, and is read");
+    assert_eq!(watches(&outputs, SYSTEM, parent), 3, "a leaf is watched");
+    driver.advance(15_000);
+    assert_eq!(axis(&driver.profile(parent), "cpu"), "throughput");
+    assert_eq!(driver.profile(parent)["scenario"], "batch-compute");
+
+    let outputs = driver.feed(16_000, unit_appeared(SYSTEM, child, &child_cgroup));
+    assert_eq!(watches(&outputs, SYSTEM, parent), 0, "no trigger is armed for an aggregate");
+    let disarmed: Vec<&str> = commands(&outputs)
+        .iter()
+        .filter_map(|command| match command {
+            Command::UnwatchPressure {
+                scope: PressureScope::Subject { unit, .. },
+            } => Some(unit.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        disarmed,
+        [parent, parent, parent],
+        "the parent lets go of the triggers it armed as a leaf"
+    );
+    assert!(!sampled_units(&driver.last).contains(&parent), "an aggregate is never read: {:?}", driver.last);
+    assert_eq!(
+        changed(&driver.last),
+        [child, parent],
+        "the new subject is announced, and so is the parent's retraction"
+    );
+    let profile = driver.profile(parent);
+    assert_eq!(axis(&profile, "cpu"), UNKNOWN, "the need read off the sum of the descendants is retracted");
+    assert_eq!(profile["scenario"], serde_json::Value::Null, "the scenario came from the levels of the sum");
+    assert_eq!(profile["identity"]["launch"], "system-service", "the identity stays");
+
+    // The child is a leaf and samples on; the parent is not read again.
+    driver.growing(SYSTEM, child, Growth::cores(1.0));
+    let outputs = driver.advance(18_000);
+    assert!(sampled_units(&outputs).iter().all(|unit| *unit != parent), "{outputs:?}");
+    assert!(sampled_units(&outputs).contains(&child));
+
+    // The last descendant goes: the parent is a leaf again. The child was a
+    // leaf and releases the three triggers it armed; the parent, never
+    // armed with any, releases none. And the parent is read at once.
+    let outputs = driver.feed(19_000, Event::UnitRemoved {
+        manager: SYSTEM,
+        unit: child.to_owned(),
+    });
+    assert!(
+        outputs.iter().any(|output| matches!(output, Output::SubjectRemoved { unit } if unit == child)),
+        "{outputs:?}"
+    );
+    let disarmed: Vec<&str> = commands(&driver.last)
+        .iter()
+        .filter_map(|command| match command {
+            Command::UnwatchPressure {
+                scope: PressureScope::Subject { unit, .. },
+            } => Some(unit.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(disarmed, [child, child, child], "one per resource, and none for the parent");
+    let rearmed: Vec<&str> = commands(&driver.last)
+        .iter()
+        .filter_map(|command| match command {
+            Command::WatchPressure {
+                scope: PressureScope::Subject { unit, .. },
+            } => Some(unit.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rearmed,
+        [parent, parent, parent],
+        "a leaf again, its own stall is watched again"
+    );
+    assert_eq!(sampled_units(&driver.last), [parent], "the parent is woken for its own counters");
+    driver.advance(22_000);
+    assert_eq!(axis(&driver.profile(parent), "cpu"), "throughput", "its own counters again");
+    assert_eq!(driver.profile(parent)["scenario"], "batch-compute");
+}
+
+#[test]
+fn twin_units_on_one_cgroup_are_aggregates_together() {
+    // The same unit is run by both managers on one cgroup: two subjects
+    // that read the same counters. Neither may act on them.
+    let unit = "user@1000.service";
+    let cgroup = "/user.slice/user-1000.slice/user@1000.service";
+    let mut driver = Driver::new();
+    let outputs = driver.feed(0, unit_appeared(SYSTEM, unit, cgroup));
+    assert_eq!(sample_requests(&outputs), 1, "the first twin is a leaf until the second arrives");
+    driver.feed(0, unit_appeared(USER, unit, cgroup));
+    assert_eq!(sample_requests(&driver.last), 0, "the twin aggregates from the start");
+    assert_eq!(watches(&driver.last, USER, unit), 0);
+    assert_eq!(changed(&driver.last), [id(USER, unit).as_str()], "the new twin is announced");
+    let outputs = driver.advance(2_000);
+    assert!(sampled_units(&outputs).is_empty(), "neither twin is ever read: {outputs:?}");
+    assert_eq!(driver.engine.next_deadline_us(), None, "and neither has a timer");
+
+    // One twin goes: the other is a leaf again.
+    let outputs = driver.feed(2_001, Event::UnitRemoved {
+        manager: SYSTEM,
+        unit: unit.to_owned(),
+    });
+    assert!(
+        commands(&driver.last).iter().all(|command| !matches!(command, Command::UnwatchPressure { .. })),
+        "the removed twin's triggers were never armed"
+    );
+    assert_eq!(sampled_units(&driver.last), [unit], "the remaining twin is read again");
+    assert!(outputs.iter().any(|output| matches!(output, Output::SubjectRemoved { unit: ended } if ended == unit)));
 }

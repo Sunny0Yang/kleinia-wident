@@ -660,6 +660,13 @@ struct Subject {
     /// Rule reference to when its conditions started to hold without
     /// interruption.
     dwell: BTreeMap<String, u64>,
+    /// Whether the subject's cgroup holds other tracked subjects: on it, as
+    /// a twin of one unit run by two managers, or below it, inside. A
+    /// reading of its counters is then the sum of their work and says
+    /// nothing about the subject itself, so it publishes its identity only
+    /// and is never sampled. Judged when subjects come and go; see
+    /// [`Inner::rejudge_aggregate`].
+    aggregate: bool,
     /// Name rules that lost against the matching one at equal specificity.
     name_conflicts: Vec<String>,
     /// Whether no lane has a candidate and no dwelling rule would change a
@@ -733,6 +740,7 @@ impl Subject {
             gpu_scanned: false,
             lanes: Lanes::default(),
             dwell: BTreeMap::new(),
+            aggregate: false,
             name_conflicts: Vec::new(),
             stable: false,
             cadence: Cadence::Ramp,
@@ -767,11 +775,77 @@ impl Subject {
 struct Registry {
     subjects: BTreeMap<String, Subject>,
     tasks: TaskTable,
+    /// Subject ids by the cgroup path they sit on. Every tracked subject is
+    /// entered under its own path, and two may share one. The order by
+    /// path answers, with one range query, whether a cgroup holds tracked
+    /// subjects on itself or below it.
+    by_cgroup: BTreeMap<String, BTreeSet<String>>,
     /// Counter that numbers tasks by when they were first seen.
     first_seen: u64,
 }
 
 impl Registry {
+    /// Notes which cgroup path a subject sits on.
+    fn note_cgroup(&mut self, id: &str, cgroup: &str) {
+        self.by_cgroup
+            .entry(cgroup.to_owned())
+            .or_default()
+            .insert(id.to_owned());
+    }
+
+    /// Forgets which cgroup path a subject sits on. Nothing happens for a
+    /// subject that was not noted, so a path noted gone twice is harmless.
+    fn forget_cgroup(&mut self, id: &str, cgroup: &str) {
+        if let Some(ids) = self.by_cgroup.get_mut(cgroup) {
+            ids.remove(id);
+            if ids.is_empty() {
+                self.by_cgroup.remove(cgroup);
+            }
+        }
+    }
+
+    /// Whether another tracked subject than `id` sits on `cgroup` itself or
+    /// below it: on it, with another id, are the twins of a unit that both
+    /// managers run; below it, on a directory boundary, are the units
+    /// inside.
+    fn covers_tracked(&self, cgroup: &str, id: &str) -> bool {
+        if self
+            .by_cgroup
+            .get(cgroup)
+            .is_some_and(|ids| ids.iter().any(|other| other != id))
+        {
+            return true;
+        }
+        // The keys with `cgroup` as a directory prefix are the ones from
+        // `cgroup/` up to but without `cgroup/0`: `0` is the byte after
+        // `/`, so nothing outside the range starts with `cgroup/`.
+        let below = format!("{cgroup}/");
+        let beyond = format!("{cgroup}0");
+        self.by_cgroup.range(below..beyond).next().is_some()
+    }
+
+    /// The subjects that sit on `cgroup` itself or on a directory above
+    /// it, except `except`. The root itself is never one of them: a unit
+    /// whose cgroup has no components is never tracked.
+    fn containers_of(&self, cgroup: &str, except: &str) -> Vec<String> {
+        let mut found: BTreeSet<String> = BTreeSet::new();
+        if let Some(ids) = self.by_cgroup.get(cgroup) {
+            found.extend(ids.iter().cloned());
+        }
+        let mut cut = cgroup.len();
+        while let Some(slash) = cgroup[..cut].rfind('/') {
+            cut = slash;
+            if cut == 0 {
+                break;
+            }
+            if let Some(ids) = self.by_cgroup.get(&cgroup[..cut]) {
+                found.extend(ids.iter().cloned());
+            }
+        }
+        found.remove(except);
+        found.into_iter().collect()
+    }
+
     /// The subject a task with that cgroup belongs to: the one whose cgroup
     /// is the same, else the one with the longest cgroup that contains the
     /// task's as a directory. Of two equally deep ones the smaller id wins,
@@ -1175,7 +1249,7 @@ impl Inner {
             Event::ManagerUp { manager } => {
                 self.managers.insert(manager);
             }
-            Event::ManagerDown { manager } => self.manager_down(manager, &mut out),
+            Event::ManagerDown { manager } => self.manager_down(rules, manager, &mut out),
             Event::UnitAppeared {
                 manager,
                 unit,
@@ -1184,7 +1258,7 @@ impl Inner {
             } => self.unit_appeared(rules, manager, unit, cgroup, main_pid, &mut out),
             Event::UnitRemoved { manager, unit } => {
                 let id = manager.subject_id(&unit);
-                self.end_subject(&id, &mut out);
+                self.end_subject(rules, &id, &mut out);
             }
             Event::TaskList {
                 manager,
@@ -1422,7 +1496,7 @@ impl Inner {
 
     /// Ends every subject of a manager. Their tasks go with them: every
     /// task of the manager's cgroup tree belongs to one of its subjects.
-    fn manager_down(&mut self, manager: Manager, out: &mut Vec<Output>) {
+    fn manager_down(&mut self, rules: &RuleSet, manager: Manager, out: &mut Vec<Output>) {
         self.managers.remove(&manager);
         let ended: Vec<String> = self
             .registry
@@ -1431,18 +1505,29 @@ impl Inner {
             .filter(|subject| subject.manager == manager)
             .map(|subject| subject.id.clone())
             .collect();
-        for id in ended {
-            self.end_subject(&id, out);
+        // The subjects go together: their paths leave the index first, so
+        // that none of them is re-judged into sampling for a container that
+        // ends with it. A subject of another manager that now aggregates
+        // nothing any more is still woken by its own ending.
+        for id in &ended {
+            let cgroup = self.registry.subjects[id].cgroup.clone();
+            self.registry.forget_cgroup(id, &cgroup);
+        }
+        for id in &ended {
+            self.end_subject(rules, id, out);
         }
     }
 
     /// Removes a subject with its tasks and its timer, and tells the outside
-    /// world that it ended and that its pressure triggers are no longer
-    /// wanted.
-    fn end_subject(&mut self, id: &str, out: &mut Vec<Output>) {
+    /// world that it ended, and that its pressure triggers are no longer
+    /// wanted unless it was an aggregate, which was never armed with any.
+    /// The subjects on or above its cgroup may aggregate nothing any more;
+    /// the last descendant to go puts its container back on the ramp.
+    fn end_subject(&mut self, rules: &RuleSet, id: &str, out: &mut Vec<Output>) {
         let Some(subject) = self.registry.subjects.remove(id) else {
             return;
         };
+        self.registry.forget_cgroup(id, &subject.cgroup);
         self.timers.cancel_subject(&subject);
         for task in &subject.tasks {
             self.registry.tasks.remove(task);
@@ -1450,18 +1535,98 @@ impl Inner {
         out.push(Output::SubjectRemoved {
             unit: subject.id.clone(),
         });
-        for resource in RESOURCES {
-            out.push(Output::Command(Command::UnwatchPressure {
-                scope: PressureScope::Subject {
-                    manager: subject.manager,
-                    unit: subject.unit.clone(),
-                    resource,
-                },
-            }));
+        if !subject.aggregate {
+            for resource in RESOURCES {
+                out.push(Output::Command(Command::UnwatchPressure {
+                    scope: PressureScope::Subject {
+                        manager: subject.manager,
+                        unit: subject.unit.clone(),
+                        resource,
+                    },
+                }));
+            }
+        }
+        for container in self.registry.containers_of(&subject.cgroup, id) {
+            self.rejudge_aggregate(rules, &container, out);
         }
     }
 
-    /// Starts tracking a unit that owns a cgroup, and samples it right away.
+    /// Re-judges whether a subject aggregates tracked descendants and moves
+    /// it between the two states if that changed. It becomes an aggregate
+    /// when a tracked subject appears on or below its cgroup, twins on one
+    /// path included, and stops being one when the last of them goes.
+    ///
+    /// Becoming one retracts at once what the behaviour lanes publish, under
+    /// no quiet period: the values were read off the sum of the descendants'
+    /// work and say nothing about the subject any more, and keeping them
+    /// would name it as the one at work while only its descendants are. The
+    /// retraction is the lane machinery itself, fed a proposal of absence
+    /// with an empty policy; the evaluation that follows proposes again what
+    /// the identity alone still supports. Its sampling request, if one is on
+    /// its way, is forgotten, and its timer goes: an aggregate is not read.
+    ///
+    /// Leaving it puts the subject back on the ramp, for its own counters
+    /// can be read again.
+    fn rejudge_aggregate(&mut self, rules: &RuleSet, id: &str, out: &mut Vec<Output>) {
+        let Some(subject) = self.registry.subjects.get(id) else {
+            return;
+        };
+        let aggregate = self.registry.covers_tracked(&subject.cgroup, id);
+        if aggregate == subject.aggregate {
+            return;
+        }
+        let now = self.now;
+        let Some(subject) = self.registry.subjects.get_mut(id) else {
+            return;
+        };
+        subject.aggregate = aggregate;
+        // The pressure triggers follow the state. One armed while the
+        // subject was a leaf watches a cgroup that is now its descendants'
+        // sum; one that was never armed is what a leaf wants back, since
+        // its own stall is worth a sample again. Neither command was sent
+        // by the appearance or the ending that moved the descendants, so
+        // they go from here.
+        let triggers = RESOURCES.iter().map(|resource| {
+            Output::Command(if aggregate {
+                Command::UnwatchPressure {
+                    scope: PressureScope::Subject {
+                        manager: subject.manager,
+                        unit: subject.unit.clone(),
+                        resource: *resource,
+                    },
+                }
+            } else {
+                Command::WatchPressure {
+                    scope: PressureScope::Subject {
+                        manager: subject.manager,
+                        unit: subject.unit.clone(),
+                        resource: *resource,
+                    },
+                }
+            })
+        });
+        out.extend(triggers);
+        if aggregate {
+            subject.sample_pending = None;
+            self.timers.cancel_subject(subject);
+            let retracting = Policy {
+                quiet_us: 0,
+                cooldown_us: 0,
+            };
+            subject.lanes.cpu.propose(now, None, retracting);
+            subject.lanes.io.propose(now, None, retracting);
+            subject.lanes.mem.propose(now, None, retracting);
+            subject.lanes.scenario.propose(now, None, retracting);
+            self.evaluate(rules, id, out);
+        } else {
+            self.wake_and_evaluate(rules, id, out);
+        }
+    }
+
+    /// Starts tracking a unit that owns a cgroup, and samples it right away
+    /// unless it aggregates other tracked subjects, in which case a reading
+    /// would be their sum. The subjects on or above its cgroup — twins on
+    /// the same path included — aggregate it from now on.
     fn unit_appeared(
         &mut self,
         rules: &RuleSet,
@@ -1480,6 +1645,7 @@ impl Inner {
         if let Some(earlier) = self.registry.subjects.remove(&id) {
             // A restart. Nothing of the earlier subject survives: its tasks
             // are forgotten and found again by the task list below.
+            self.registry.forget_cgroup(&id, &earlier.cgroup);
             self.timers.cancel_subject(&earlier);
             for task in &earlier.tasks {
                 self.registry.tasks.remove(task);
@@ -1491,33 +1657,44 @@ impl Inner {
         // unit name, and refusing to track the unit would hide more of it
         // than the name does.
         let scope = identity::parse_app_scope(&unit).unwrap_or(None);
-        let subject = Subject::new(
+        let mut subject = Subject::new(
             id.clone(),
             manager,
             unit.clone(),
-            cgroup,
+            cgroup.clone(),
             main_pid,
             scope,
             rules.timing().new_unit_step_ms,
             self.now,
         );
+        // Judged from the index before it is entered in it: a unit whose
+        // cgroup holds tracked subjects, or shares it with one, aggregates
+        // them from its first moment.
+        let aggregate = self.registry.covers_tracked(&cgroup, &id);
+        subject.aggregate = aggregate;
+        self.registry.note_cgroup(&id, &cgroup);
         self.registry.subjects.insert(id.clone(), subject);
         out.push(Output::Command(Command::ListTasks {
             manager,
             unit: unit.clone(),
         }));
-        for resource in RESOURCES {
-            out.push(Output::Command(Command::WatchPressure {
-                scope: PressureScope::Subject {
-                    manager,
-                    unit: unit.clone(),
-                    resource,
-                },
-            }));
+        if !aggregate {
+            for resource in RESOURCES {
+                out.push(Output::Command(Command::WatchPressure {
+                    scope: PressureScope::Subject {
+                        manager,
+                        unit: unit.clone(),
+                        resource,
+                    },
+                }));
+            }
         }
         self.wake(rules, &id, out);
         self.advance_desktop(&id, out);
         self.evaluate(rules, &id, out);
+        for container in self.registry.containers_of(&cgroup, &id) {
+            self.rejudge_aggregate(rules, &container, out);
+        }
     }
 
     /// Reconciles the task table with a list of the pids in a subject's
@@ -1698,6 +1875,15 @@ impl Inner {
         if let Some(subject) = self.registry.subjects.get_mut(&id) {
             subject.sample_pending = None;
         } else {
+            return;
+        }
+        if self.registry.subjects.get(&id).is_some_and(|subject| subject.aggregate) {
+            // A reading for an aggregate is not supposed to arrive: none is
+            // asked for while it aggregates. One that does is a request that
+            // was already on its way when a tracked descendant appeared. Its
+            // counters are the descendants' sum, so it is dropped whole — it
+            // reconciles no task list and changes no lane; the descendants'
+            // own readings say what the work is.
             return;
         }
         // A task list that came with the reading is reconciled first. Tasks
@@ -2047,6 +2233,12 @@ impl Inner {
         let Some(subject) = self.registry.subjects.get_mut(id) else {
             return;
         };
+        if subject.aggregate {
+            // An aggregate is never sampled: its counters are the sum of its
+            // descendants' work, and they sample themselves. Only the
+            // re-evaluation that the caller does remains.
+            return;
+        }
         subject.cadence = Cadence::Ramp;
         subject.interval_ms = rules.timing().new_unit_step_ms;
         subject.idle_streak = 0;
@@ -2073,6 +2265,13 @@ impl Inner {
     /// keeps its cadence: to start the ramp over each time would sample a
     /// subject that merely keeps busy as fast as one that just changed.
     fn wake_by_pressure(&mut self, rules: &RuleSet, id: &str, out: &mut Vec<Output>) {
+        if self.registry.subjects.get(id).is_some_and(|subject| subject.aggregate) {
+            // Pressure of an aggregate's cgroup is its descendants' pressure,
+            // and their own triggers say which of them stalls. The subject
+            // itself is only re-evaluated.
+            self.evaluate(rules, id, out);
+            return;
+        }
         let Some(subject) = self.registry.subjects.get_mut(id) else {
             return;
         };
@@ -2197,6 +2396,13 @@ impl Inner {
             return;
         };
         subject.timer = None;
+        if subject.aggregate {
+            // An aggregate is not sampled. Its timer was cancelled when it
+            // became one, so a timer that still fires is one armed before
+            // that; nothing is asked for and nothing is scheduled. It is
+            // sampled again once it is a leaf, which its next wake sees to.
+            return;
+        }
         Self::issue_sample(subject, &mut self.timers, now, out);
         let refresh = subject
             .gpu_scan_at
@@ -2240,10 +2446,20 @@ impl Inner {
         let Some(subject) = self.registry.subjects.get(id) else {
             return;
         };
+        let aggregate = subject.aggregate;
         let facts = Facts::of(subject, &self.registry, &self.sessions, &self.agents, rules.thresholds());
-        let matched = rules.match_name(&facts.view);
-        let scenarios = rules.scenario_hits(&facts.view);
-        let fallbacks = rules.fallback_hits(&facts.view);
+        let matched = {
+            rules.match_name(&facts.view)
+        };
+        let (scenarios, fallbacks) = if aggregate {
+            // An aggregate matches no behaviour rule: every counter its view
+            // could offer is the descendants' sum, so neither layer could
+            // see the subject's own work. Its scenario lane is named from
+            // the identity alone, as the proposals below say.
+            (Vec::new(), Vec::new())
+        } else {
+            (rules.scenario_hits(&facts.view), rules.fallback_hits(&facts.view))
+        };
 
         let Some(subject) = self.registry.subjects.get_mut(id) else {
             return;
@@ -2280,8 +2496,14 @@ impl Inner {
 
         let settled = |hit: &Hit| held.get(hit.reference.as_str()).copied().unwrap_or(false);
         // The workload a desktop entry declares for itself ranks as the most
-        // specific name rule for the scenario lane.
-        let needs = matched.winner.as_ref().map(|winner| winner.needs).unwrap_or_default();
+        // specific name rule for the scenario lane. An aggregate proposes
+        // nothing of its own on the need lanes: what it needs is what its
+        // descendants need, and they propose for themselves.
+        let needs = if aggregate {
+            Default::default()
+        } else {
+            matched.winner.as_ref().map(|winner| winner.needs).unwrap_or_default()
+        };
         let name_origin = matched.winner.as_ref().map(|winner| Origin {
             kind: EvidenceKind::Name,
             reference: winner.reference.clone(),
