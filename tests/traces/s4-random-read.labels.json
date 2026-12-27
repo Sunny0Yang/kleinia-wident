@@ -4,6 +4,16 @@
  "labels": [
   {
    "unit": "user-1000/wident-s4-random.scope",
+   "from_ms": 0,
+   "to_ms": 11435,
+   "cpu": "unknown",
+   "io": "unknown",
+   "mem": "unknown",
+   "scenario": "unknown",
+   "attention": "unknown"
+  },
+  {
+   "unit": "user-1000/wident-s4-random.scope",
    "identity": {
     "launch": "session"
    },
@@ -12,6 +22,16 @@
    "scenario": "unknown",
    "from_ms": 16435,
    "to_ms": 71479
+  },
+  {
+   "unit": "user-1000/wident-s4-random.scope",
+   "from_ms": 74479,
+   "to_ms": 77617,
+   "cpu": "unknown",
+   "io": "unknown",
+   "mem": "unknown",
+   "scenario": "unknown",
+   "attention": "unknown"
   }
  ]
 }

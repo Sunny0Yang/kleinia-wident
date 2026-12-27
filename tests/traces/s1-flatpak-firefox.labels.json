@@ -4,6 +4,16 @@
  "labels": [
   {
    "unit": "user-1000/app-flatpak-org.mozilla.firefox-3454368910.scope",
+   "from_ms": 0,
+   "to_ms": 11021,
+   "cpu": "unknown",
+   "io": "unknown",
+   "mem": "unknown",
+   "scenario": "unknown",
+   "attention": "unknown"
+  },
+  {
+   "unit": "user-1000/app-flatpak-org.mozilla.firefox-3454368910.scope",
    "identity": {
     "launch": "flatpak",
     "desktop_id": "org.mozilla.firefox"

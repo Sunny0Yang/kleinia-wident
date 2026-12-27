@@ -77,75 +77,19 @@ check_py()
 
 # ---------------- the private bus ----------------
 
-# Whether the bus at $ADDR answers a call.
-bus_answers()
-{
-    [ -n "$ADDR" ] &&
-        busctl --address="$ADDR" call org.freedesktop.DBus /org/freedesktop/DBus \
-            org.freedesktop.DBus ListNames >/dev/null 2>&1
-}
+source "$ROOT/tests/lib/private-bus.sh"
 
-# A socket-activated dbus-broker. The listening socket has to be file
-# descriptor 3 of the launcher and LISTEN_PID its own pid, so python3 makes
-# the socket and becomes the launcher without changing pid.
-start_broker()
-{
-    export GIO_USE_VFS=local
-    python3 - "$WORK/bus" >"$WORK/broker.log" 2>&1 <<'LISTENER' &
-import os, socket, sys
-
-listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-listener.bind(sys.argv[1])
-listener.listen(64)
-if listener.fileno() != 3:
-    os.dup2(listener.fileno(), 3)
-os.set_inheritable(3, True)
-environment = dict(os.environ, LISTEN_FDS="1", LISTEN_PID=str(os.getpid()))
-os.execvpe("dbus-broker-launch", ["dbus-broker-launch", "--scope", "user"], environment)
-LISTENER
-    BUS_PID=$!
-    ADDR="unix:path=$WORK/bus"
-}
-
-# A session bus that GLib starts: its address is written to a file, and it
-# stays up until it is ended.
-start_testdbus()
-{
-    python3 - "$WORK/testdbus.address" >"$WORK/testdbus.log" 2>&1 <<'STARTER' &
-import sys
-import gi
-gi.require_version("Gio", "2.0")
-from gi.repository import Gio, GLib
-bus = Gio.TestDBus()
-bus.up()
-with open(sys.argv[1], "w") as address:
-    address.write(bus.get_bus_address())
-GLib.MainLoop().run()
-STARTER
-    BUS_PID=$!
-    for _ in $(seq 1 50); do
-        ADDR="$(cat "$WORK/testdbus.address" 2>/dev/null || true)"
-        [ -n "$ADDR" ] && break
-        sleep 0.1
-    done
-}
-
+# A bus of the test's own, or nothing more to do here.
 select_bus()
 {
-    if command -v dbus-broker-launch >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-        start_broker
-    elif python3 -c 'import gi; gi.require_version("Gio", "2.0")' >/dev/null 2>&1 &&
-         { command -v dbus-daemon >/dev/null 2>&1 || [ -x /usr/libexec/dbus-daemon ]; }; then
-        start_testdbus
-    else
-        echo "e2e-replay: SKIPPED — no private session bus available (dbus-broker-launch, or python3 Gio.TestDBus with dbus-daemon)"
-        exit 0
-    fi
-    for _ in $(seq 1 80); do
-        bus_answers && return 0
-        kill -0 "$BUS_PID" 2>/dev/null || break
-        sleep 0.1
-    done
+    private_bus_start "$WORK"
+    case $? in
+        0) return 0 ;;
+        1)
+            echo "e2e-replay: SKIPPED — no private session bus available (dbus-broker-launch, or python3 Gio.TestDBus with dbus-daemon)"
+            exit 0
+            ;;
+    esac
     echo "e2e-replay: the private bus did not come up:"
     cat "$WORK/broker.log" "$WORK/testdbus.log" 2>/dev/null
     exit 1
@@ -220,22 +164,6 @@ run_checks()
     # --- 1. the whole trace, served ---------------------------------
     start_replay "$TRACE" || return 1
 
-    check_py "the subjects are the ones the trace has at its end" "
-import json, subprocess, sys
-shown = json.loads(subprocess.run(['$WIDENT', 'show', '--json', '--bus-address', '$ADDR'], capture_output=True, text=True, check=True).stdout)
-units = sorted(entry['unit'] for entry in shown)
-appeared, removed = set(), set()
-with open('$TRACE') as trace:
-    for line in trace:
-        event = json.loads(line)['e']
-        if event['kind'] == 'unit_appeared':
-            appeared.add(event['manager'] + '/' + event['unit'])
-        elif event['kind'] == 'unit_removed':
-            removed.add(event['manager'] + '/' + event['unit'])
-expected = sorted(appeared - removed)
-sys.exit(f'ListSubjects gives {units}, the trace {expected}' if units != expected else 0)
-"
-
     check_py "a pack that must be refused is refused, and said so" "
 import json, subprocess, sys
 stats = json.loads(subprocess.run(['$WIDENT', 'stats', '--json', '--bus-address', '$ADDR'], capture_output=True, text=True, check=True).stdout)
@@ -257,7 +185,12 @@ sys.exit('; '.join(wrong) if wrong else 0)
 
     # --- 2. every labelled interval, at its middle -------------------
     # A replay of the trace cut at that moment ends there: what it serves
-    # is what was published at the middle of the interval.
+    # is what was published at the middle of the interval. What the daemon
+    # should be serving at a cut is the set of units that appeared before
+    # it and were not removed again; an interval outside the life of its
+    # subject is an abstention the check can still make, but if at no cut
+    # a subject is served at all, the ListSubjects check would prove
+    # nothing over the whole trace, and the cutting refuses that.
     check_py "the trace is cut at the middle of every labelled interval" "
 import json, sys
 with open('$TRACE') as lines:
@@ -265,18 +198,45 @@ with open('$TRACE') as lines:
 first = json.loads(records[0])['t']
 labels = json.load(open('$LABELS'))
 wrong = []
-for index, label in enumerate(labels['labels']):
+served_at_some_cut = False
+all_labels = labels['labels']
+
+def subject_id(event):
+    # The trace names a manager as the bus does (user@1000); the daemon
+    # names a subject as its identifier does (user-1000).
+    manager, unit = event['manager'], event['unit']
+    if manager.startswith('user@'):
+        return 'user-' + manager[len('user@'):] + '/' + unit
+    return manager + '/' + unit
+
+for index, label in enumerate(all_labels):
     middle = first + (label['from_ms'] + label['to_ms']) * 500
     cut = sum(1 for line in records if json.loads(line)['t'] <= middle)
     with open(f'$WORK/cut{index}.jsonl', 'w') as out:
         out.writelines(records[:cut])
     with open(f'$WORK/label{index}.json', 'w') as out:
         json.dump(label, out)
+    # The replay of the cut sees only what came before it, so its labels
+    # are the intervals that began before it as well.
     labels['trace'] = f'cut{index}.jsonl'
+    labels['labels'] = all_labels[:index + 1]
     with open(f'$WORK/cut{index}.labels.json', 'w') as out:
         json.dump(labels, out)
+    appeared, removed = set(), set()
+    for line in records[:cut]:
+        event = json.loads(line)['e']
+        if event['kind'] == 'unit_appeared':
+            appeared.add(subject_id(event))
+        elif event['kind'] == 'unit_removed':
+            removed.add(subject_id(event))
+    units = sorted(appeared - removed)
+    with open(f'$WORK/cut{index}.units.json', 'w') as out:
+        json.dump(units, out)
+    served_at_some_cut = served_at_some_cut or bool(units)
     if not 0 < cut < len(records):
         wrong.append(f'interval {index} falls on record {cut} of {len(records)}')
+if not served_at_some_cut:
+    wrong.append('at no cut is a subject served: the ListSubjects check would prove nothing over this trace')
 sys.exit('; '.join(wrong) if wrong else 0)
 "
     intervals="$(python3 -I -c "import json; print(len(json.load(open('$LABELS'))['labels']))")"
@@ -284,9 +244,25 @@ sys.exit('; '.join(wrong) if wrong else 0)
     while [ "$interval" -lt "$intervals" ]; do
         start_replay "$WORK/cut$interval.jsonl" || return 1
 
+        check_py "ListSubjects gives exactly the units the trace had at the cut of interval $interval" "
+import json, subprocess, sys
+shown = json.loads(subprocess.run(['$WIDENT', 'show', '--json', '--bus-address', '$ADDR'], capture_output=True, text=True, check=True).stdout)
+# For a single subject the tool answers with the profile alone; for more
+# than one, with one entry per subject. Both carry the unit.
+entries = shown if isinstance(shown, list) else [shown]
+units = sorted(entry['unit'] for entry in entries)
+expected = json.load(open('$WORK/cut$interval.units.json'))
+sys.exit(f'ListSubjects gives {units}, the cut of the trace has {expected}' if units != expected else 0)
+"
+
         check_py "the profile at the middle of labelled interval $interval says what the label says" "
 import json, subprocess, sys
 label = json.load(open('$WORK/label$interval.json'))
+if label['unit'] not in json.load(open('$WORK/cut$interval.units.json')):
+    # Nothing may be served for a subject the cut of the trace does not
+    # have: that is the abstention the label asserts.
+    served = subprocess.run(['$WIDENT', 'show', '--json', '--bus-address', '$ADDR', label['unit']], capture_output=True, text=True)
+    sys.exit('the daemon serves ' + label['unit'] + ', which the cut of the trace does not have' if served.returncode == 0 else 0)
 profile = json.loads(subprocess.run(['$WIDENT', 'show', '--json', '--bus-address', '$ADDR', label['unit']], capture_output=True, text=True, check=True).stdout)
 wrong = []
 for lane in ('cpu', 'io', 'mem'):
@@ -301,31 +277,67 @@ if 'attention' in label and profile['attention']['state'] != label['attention']:
 sys.exit('; '.join(wrong) if wrong else 0)
 "
 
-        # --- 3. no event: nothing fires -------------------------------
-        check_py "no timer fires once the replay of interval $interval is over" "
+        # --- 3. quiet once the replay is over -------------------------
+        # A replay whose clock has run out has nothing to wait for. The
+        # voluntary context switches of the thread that owns the core say
+        # whether it woke: a daemon that still holds a timer wakes within
+        # the second, and the two readings differ.
+        check_py "the daemon does not wake once the replay of interval $interval is over" "
 import json, subprocess, time, sys
-def fired():
+def switches():
     stats = json.loads(subprocess.run(['$WIDENT', 'stats', '--json', '--bus-address', '$ADDR'], capture_output=True, text=True, check=True).stdout)
-    return stats['timers_fired']
-before = fired()
+    return stats['voluntary_ctxt_switches']
+before = switches()
 time.sleep(1.0)
-after = fired()
-sys.exit(f'timers_fired went from {before} to {after}' if before != after else 0)
+after = switches()
+sys.exit(f'the core woke {after - before} times in the second after the replay' if before != after else 0)
 "
 
         # --- 4. the signals ------------------------------------------
         # The monitor saw this replay whole; what it counted is compared
-        # with what the core publishes in a replay of the same records.
-        check_py "ProfileChanged is emitted once per published change in the replay of interval $interval" "
+        # with what the core publishes in a replay of the same records,
+        # taken against the shipped packs: the pack that must be refused
+        # is the served daemon's business above, not the measured
+        # replay's. The replay's own pass lines are judged: a measurement
+        # that breaks one of them fails here too.
+        check_py "ProfileChanged is emitted once per published change in the replay of interval $interval, whose pass lines hold" "
 import json, subprocess, sys
 with open('$WORK/monitor.log') as seen:
     count = sum(1 for line in seen if 'Member=ProfileChanged' in line)
-# The figures of the cut trace are not judged here, only the count of publications is; the exit code that judges them is not looked at.
-replayed = subprocess.run(['$WIDENT', 'replay', '$WORK/cut$interval.jsonl', '--rules-dir', '$WORK/rules', '--metrics', '--labels', '$WORK/cut$interval.labels.json', '--json'], capture_output=True, text=True)
+replayed = subprocess.run(['$WIDENT', 'replay', '$WORK/cut$interval.jsonl', '--rules-dir', '$ROOT/rules.d', '--metrics', '--labels', '$WORK/cut$interval.labels.json', '--json'], capture_output=True, text=True)
+if replayed.returncode != 0:
+    sys.exit('the replay breaks a pass line: ' + replayed.stderr.strip())
 metrics = json.loads(replayed.stdout)
 if count != metrics['publications']:
     sys.exit(f'{count} signals against {metrics[\"publications\"]} publications')
 "
+
+        # --- 5. the interface ----------------------------------------
+        # What the daemon answers to Introspect, against what is frozen:
+        # the names of the methods, the signals and the properties of
+        # io.kleinia.Classify1, whatever their annotations and argument
+        # lists spell. Once is enough, on the first replay.
+        if [ "$interval" -eq 0 ]; then
+            check_py "the interface at /io/kleinia/Wident is the one frozen in tests/expected/introspect.xml" "
+import subprocess, sys, xml.etree.ElementTree as ET
+def names(text):
+    interface = next(node for node in ET.fromstring(text).findall('interface') if node.get('name') == 'io.kleinia.Classify1')
+    return (
+        sorted(member.get('name') for member in interface.findall('method')),
+        sorted(member.get('name') for member in interface.findall('signal')),
+        sorted(member.get('name') for member in interface.findall('property')),
+    )
+served = subprocess.run(['gdbus', 'introspect', '--xml', '--address', '$ADDR',
+                         '--dest', 'io.kleinia.Wident', '--object-path', '/io/kleinia/Wident'],
+                        capture_output=True, text=True, check=True).stdout
+with open('$ROOT/tests/expected/introspect.xml') as frozen:
+    wrong = [f'{what} differ: frozen {there}, served {here}'
+             for what, there, here in zip(('methods', 'signals', 'properties'),
+                                          names(frozen.read()), names(served))
+             if there != here]
+sys.exit('; '.join(wrong) if wrong else 0)
+"
+        fi
         stop_replay || fail "the replay of interval $interval ended cleanly on SIGTERM"
         interval=$((interval + 1))
     done
@@ -347,6 +359,10 @@ fi
 if ! command -v busctl >/dev/null 2>&1; then
     echo "e2e-replay: SKIPPED — no busctl to watch the bus with"
     exit 0
+fi
+if ! command -v gdbus >/dev/null 2>&1; then
+    echo "e2e-replay: gdbus is not there; the check of the bus interface has to have it" >&2
+    exit 1
 fi
 select_bus
 echo "e2e-replay: bus = $ADDR"
