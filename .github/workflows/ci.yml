@@ -24,7 +24,7 @@ jobs:
           sudo apt-get update
           # libclang-dev: bindgen generates the PipeWire bindings at build time
           # dbus-broker: tests/e2e-replay.sh gets its private bus
-          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pkg-config dbus-broker
+          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pipewire-bin pkg-config dbus-broker
           curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
           tar -xzf just.tgz just && sudo install -m 0755 just /usr/local/bin/just
           curl -fsSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
