@@ -20,19 +20,23 @@ build:
 # `cargo test -p wident-providers -- --ignored --nocapture`), then the
 # end-to-end test of the replay mode on a private bus
 # (tests/e2e-replay.sh prints SKIPPED and exits 0 when no private bus is available),
-# then every recorded trace against the profiles frozen for it (tests/traces.sh)
+# then every recorded trace against the profiles frozen for it, measured
+# against its labels and the pass lines (tests/traces.sh --metrics)
 test: build
 	CARGO_TARGET_DIR=./build-out/target cargo test
 	tests/e2e-replay.sh
-	tests/traces.sh
+	tests/traces.sh --metrics
+
+
 
 # The gate for a change to the rule packs: the schema by an independent
 # validator, the daemon's own loading, that a pack which must be refused
 # is (tests/rules.sh needs `pip install check-jsonschema`), and that the
-# recorded traces still amount to what is frozen for them (tests/traces.sh)
+# recorded traces still amount to what is frozen for them, measured
+# against the pass lines (tests/traces.sh --metrics)
 lint-rules: build
 	tests/rules.sh
-	tests/traces.sh
+	tests/traces.sh --metrics
 
 # Package the daemon, the tool, the unit, the bus policy and the rule packs
 # into an RPM. packaging/install-destdir.sh stages everything under

@@ -72,21 +72,27 @@ impl Published {
 }
 
 /// What was published for one subject, with the time each state started.
-/// Before the first state nothing was published for the subject.
+/// Before the first state nothing was published for the subject, and a
+/// state of `None` marks the subject's end: from there nothing is
+/// published for it either, until a coming-back begins a new state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubjectTimeline {
-    /// States in time order, each with the monotonic microsecond it started.
-    pub states: Vec<(u64, Published)>,
+    /// States in time order, each with the monotonic microsecond it
+    /// started; `None` is the moment the subject was taken away.
+    pub states: Vec<(u64, Option<Published>)>,
 }
 
 impl SubjectTimeline {
-    /// The state in force at `at_us`; `None` before the first one.
+    /// The state in force at `at_us`; `None` before the first one, after
+    /// the subject was taken away, and in the gap of a subject that came
+    /// back under the same name.
     pub fn at(&self, at_us: u64) -> Option<&Published> {
         let index = self.states.partition_point(|(since, _)| *since <= at_us);
-        index.checked_sub(1).map(|index| &self.states[index].1)
+        index.checked_sub(1).and_then(|index| self.states[index].1.as_ref())
     }
 
-    /// The moments inside `(from, to)` at which a new state started.
+    /// The moments inside `(from, to)` at which what was published
+    /// changed: a state began, or the subject was taken away.
     fn changes(&self, from: u64, to: u64) -> impl Iterator<Item = u64> + '_ {
         self.states.iter().map(|(since, _)| *since).filter(move |since| *since > from && *since < to)
     }
@@ -238,8 +244,10 @@ pub struct Metrics {
     /// Identity as a whole: the time in which every labelled identity lane
     /// was right at once, over the time any of them was labelled.
     pub identity: Ratio,
-    /// Latency over every lane that asserts a value.
-    pub latency: Latency,
+    /// Latency over every identity and attention lane that asserts a value.
+    pub identity_latency: Latency,
+    /// Latency over every behaviour lane that asserts a value.
+    pub behaviour_latency: Latency,
     /// Flips over every lane.
     pub flips: Flips,
     /// How many profiles were published over all subjects: one when a
@@ -258,9 +266,18 @@ pub mod line {
     /// Once a scenario a name rule covers was recognised it has to stay
     /// this correct.
     pub const NAME_SCENARIO: f64 = 1.0;
-    /// The 95th percentile of the latency must not exceed this, in
-    /// milliseconds.
-    pub const LATENCY_P95_MS: f64 = 500.0;
+    /// The 95th percentile of the latency of the identity and attention
+    /// lanes must not exceed this, in milliseconds. What a subject is is
+    /// seen from what the machine already knows about it, so a slow answer
+    /// here is never justified.
+    pub const LATENCY_IDENTITY_P95_MS: f64 = 500.0;
+    /// The 95th percentile of the latency of the behaviour lanes must not
+    /// exceed this, in milliseconds. An answer read from behaviour follows
+    /// from what the subject has been doing: a scenario concludes after a
+    /// dwell of its own (1000 ms), and a rate needs a history to establish
+    /// itself (400 ms at the longest sampling interval), with room to
+    /// spare on top of both.
+    pub const LATENCY_BEHAVIOUR_P95_MS: f64 = 1500.0;
     /// At most this many flips per labelled interval.
     pub const FLIPS: u32 = 1;
 }
@@ -468,13 +485,22 @@ pub fn evaluate(timeline: &Timeline, labels: &Labels) -> Metrics {
         }
     }
 
-    for lane in metrics.lanes.values_mut() {
-        lane.latency.measured_us.sort_unstable();
-        metrics.latency.absorb(&lane.latency);
-        metrics.flips.absorb(&lane.flips);
+    for (name, figures) in metrics.lanes.iter_mut() {
+        figures.latency.measured_us.sort_unstable();
+        // The identity and attention lanes answer from what the machine
+        // knows already; the behaviour lanes answer from what the subject
+        // has been doing. The two are held to different latencies, so
+        // their measurements are kept apart.
+        let latency = match name.as_str() {
+            lane::LAUNCH | lane::DESKTOP_ID | lane::FLATPAK_ID | lane::ATTENTION => &mut metrics.identity_latency,
+            _ => &mut metrics.behaviour_latency,
+        };
+        latency.absorb(&figures.latency);
+        metrics.flips.absorb(&figures.flips);
     }
     metrics.publications = timeline.subjects.values().map(|subject| subject.states.len()).sum();
-    metrics.latency.measured_us.sort_unstable();
+    metrics.identity_latency.measured_us.sort_unstable();
+    metrics.behaviour_latency.measured_us.sort_unstable();
     metrics.verdicts = verdicts(&metrics);
     metrics
 }
@@ -515,14 +541,16 @@ impl fmt::Display for Metrics {
             )?;
         }
         writeln!(f, "identity overall      {:>8}  ({} ms labelled)", share(&self.identity), self.identity.total_us / 1_000)?;
-        writeln!(
-            f,
-            "latency: {} immediate, {} transitions, {} misses; p95 {} ms",
-            self.latency.immediate,
-            self.latency.transitions,
-            self.latency.misses,
-            millis(self.latency.p95_ms())
-        )?;
+        for (group, latency) in [("identity", &self.identity_latency), ("behaviour", &self.behaviour_latency)] {
+            writeln!(
+                f,
+                "latency {group}: {} immediate, {} transitions, {} misses; p95 {} ms",
+                latency.immediate,
+                latency.transitions,
+                latency.misses,
+                millis(latency.p95_ms())
+            )?;
+        }
         for verdict in &self.verdicts {
             writeln!(f, "[{}] {}: {}", if verdict.passed { "PASS" } else { "FAIL" }, verdict.name, verdict.detail)?;
         }
@@ -564,14 +592,25 @@ fn verdicts(metrics: &Metrics) -> Vec<Verdict> {
         }
     }
     verdicts.push(Verdict {
-        name: "latency".to_owned(),
-        passed: metrics.latency.misses == 0
-            && metrics.latency.p95_ms().is_none_or(|ms| ms <= line::LATENCY_P95_MS),
+        name: "identity latency".to_owned(),
+        passed: metrics.identity_latency.misses == 0
+            && metrics.identity_latency.p95_ms().is_none_or(|ms| ms <= line::LATENCY_IDENTITY_P95_MS),
         detail: format!(
             "p95 {} ms against at most {} ms, {} misses",
-            metrics.latency.p95_ms().map_or("-".to_owned(), |ms| format!("{ms:.0}")),
-            line::LATENCY_P95_MS as u64,
-            metrics.latency.misses
+            metrics.identity_latency.p95_ms().map_or("-".to_owned(), |ms| format!("{ms:.0}")),
+            line::LATENCY_IDENTITY_P95_MS as u64,
+            metrics.identity_latency.misses
+        ),
+    });
+    verdicts.push(Verdict {
+        name: "behaviour latency".to_owned(),
+        passed: metrics.behaviour_latency.misses == 0
+            && metrics.behaviour_latency.p95_ms().is_none_or(|ms| ms <= line::LATENCY_BEHAVIOUR_P95_MS),
+        detail: format!(
+            "p95 {} ms against at most {} ms, {} misses",
+            metrics.behaviour_latency.p95_ms().map_or("-".to_owned(), |ms| format!("{ms:.0}")),
+            line::LATENCY_BEHAVIOUR_P95_MS as u64,
+            metrics.behaviour_latency.misses
         ),
     });
     verdicts.push(Verdict {
@@ -615,7 +654,7 @@ mod tests {
             end_us: 2_000_000,
             subjects: [(
                 "a".to_owned(),
-                SubjectTimeline { states: vec![(1_000_000, state(Launch::UserApp, CpuNeed::Interactive, Some("game")))] },
+                SubjectTimeline { states: vec![(1_000_000, Some(state(Launch::UserApp, CpuNeed::Interactive, Some("game"))))] },
             )]
             .into_iter()
             .collect(),
@@ -646,8 +685,8 @@ mod tests {
                 "a".to_owned(),
                 SubjectTimeline {
                     states: vec![
-                        (0, nothing),
-                        (1_450_000, state(Launch::UserApp, CpuNeed::Interactive, Some("game"))),
+                        (0, Some(nothing)),
+                        (1_450_000, Some(state(Launch::UserApp, CpuNeed::Interactive, Some("game")))),
                     ],
                 },
             )]
@@ -672,7 +711,8 @@ mod tests {
         assert_eq!(game.accuracy.fraction(), Some(0.55));
         assert_eq!(game.abstain.fraction(), Some(0.0), "no scenario was published, but the truth was one");
         let verdict = |name: &str| metrics.verdicts.iter().find(|verdict| verdict.name == name).expect(name);
-        assert!(verdict("latency").passed, "{}", verdict("latency").detail);
+        assert!(verdict("behaviour latency").passed, "{}", verdict("behaviour latency").detail);
+        assert!(verdict("identity latency").passed, "no identity lane is labelled, so there is nothing to judge");
         assert!(!verdict("cpu").passed, "{}", verdict("cpu").detail);
     }
 
@@ -686,11 +726,11 @@ mod tests {
                 "a".to_owned(),
                 SubjectTimeline {
                     states: vec![
-                        (0, state(Launch::UserApp, CpuNeed::Interactive, None)),
-                        (200_000, state(Launch::SystemService, CpuNeed::Interactive, None)),
-                        (300_000, state(Launch::SystemService, CpuNeed::Interactive, Some("build"))),
-                        (600_000, state(Launch::SystemService, CpuNeed::Throughput, Some("batch-compute"))),
-                        (700_000, state(Launch::SystemService, CpuNeed::Interactive, Some("build"))),
+                        (0, Some(state(Launch::UserApp, CpuNeed::Interactive, None))),
+                        (200_000, Some(state(Launch::SystemService, CpuNeed::Interactive, None))),
+                        (300_000, Some(state(Launch::SystemService, CpuNeed::Interactive, Some("build")))),
+                        (600_000, Some(state(Launch::SystemService, CpuNeed::Throughput, Some("batch-compute")))),
+                        (700_000, Some(state(Launch::SystemService, CpuNeed::Interactive, Some("build")))),
                     ],
                 },
             )]
@@ -727,7 +767,7 @@ mod tests {
             end_us: 1_000_000,
             subjects: [(
                 "a".to_owned(),
-                SubjectTimeline { states: vec![(0, state(Launch::UserApp, CpuNeed::Background, None))] },
+                SubjectTimeline { states: vec![(0, Some(state(Launch::UserApp, CpuNeed::Background, None)))] },
             )]
             .into_iter()
             .collect(),
@@ -742,7 +782,67 @@ mod tests {
         // A subject nothing was published for yet is `unknown`, which is
         // not the labelled latency.
         assert_eq!(metrics.lanes[lane::IO].latency.misses, 1);
+        let verdict = |name: &str| metrics.verdicts.iter().find(|verdict| verdict.name == name).expect(name);
+        assert!(!verdict("behaviour latency").passed, "{}", verdict("behaviour latency").detail);
         assert!(!metrics.passed());
+    }
+
+    #[test]
+    fn an_identity_answer_past_its_line_fails_it_alone() {
+        // The truth is there from the start for cpu, but the launch class
+        // is only published at 900 ms: over the identity line of 500 ms,
+        // under the behaviour line of 1500 ms.
+        let mut late_launch = state(Launch::UserApp, CpuNeed::Interactive, None);
+        late_launch.launch = None;
+        let timeline = Timeline {
+            base_us: 0,
+            end_us: 3_000_000,
+            subjects: [(
+                "a".to_owned(),
+                SubjectTimeline { states: vec![(0, Some(late_launch)), (900_000, Some(state(Launch::UserApp, CpuNeed::Interactive, None)))] },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let labels = labels(
+            r#"{"schema":1,"trace":"t","labels":[{"unit":"a","from_ms":0,"to_ms":3000,
+                "identity":{"launch":"user-app"},"cpu":"interactive"}]}"#,
+        );
+        let metrics = evaluate(&timeline, &labels);
+        let verdict = |name: &str| metrics.verdicts.iter().find(|verdict| verdict.name == name).expect(name);
+        assert!(!verdict("identity latency").passed, "{}", verdict("identity latency").detail);
+        assert!(verdict("behaviour latency").passed, "{}", verdict("behaviour latency").detail);
+        assert_eq!(metrics.identity_latency.measured_us, [900_000]);
+        assert!(metrics.behaviour_latency.measured_us.is_empty(), "cpu was published at the start");
+    }
+
+    #[test]
+    fn a_behaviour_answer_past_its_line_fails_it_alone() {
+        // The launch class is there from the start, but cpu is only
+        // published at 1600 ms: under the identity line of 500 ms, over
+        // the behaviour line of 1500 ms.
+        let mut late_cpu = state(Launch::UserApp, CpuNeed::Interactive, None);
+        late_cpu.cpu = None;
+        let timeline = Timeline {
+            base_us: 0,
+            end_us: 3_000_000,
+            subjects: [(
+                "a".to_owned(),
+                SubjectTimeline { states: vec![(0, Some(late_cpu)), (1_600_000, Some(state(Launch::UserApp, CpuNeed::Interactive, None)))] },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let labels = labels(
+            r#"{"schema":1,"trace":"t","labels":[{"unit":"a","from_ms":0,"to_ms":3000,
+                "identity":{"launch":"user-app"},"cpu":"interactive"}]}"#,
+        );
+        let metrics = evaluate(&timeline, &labels);
+        let verdict = |name: &str| metrics.verdicts.iter().find(|verdict| verdict.name == name).expect(name);
+        assert!(verdict("identity latency").passed, "{}", verdict("identity latency").detail);
+        assert!(!verdict("behaviour latency").passed, "{}", verdict("behaviour latency").detail);
+        assert!(metrics.identity_latency.measured_us.is_empty(), "the launch was published at the start");
+        assert_eq!(metrics.behaviour_latency.measured_us, [1_600_000]);
     }
 
     #[test]
@@ -758,7 +858,7 @@ mod tests {
             end_us: 1_000_000,
             subjects: [(
                 "a".to_owned(),
-                SubjectTimeline { states: vec![(0, first), (200_000, second), (500_000, third)] },
+                SubjectTimeline { states: vec![(0, Some(first)), (200_000, Some(second)), (500_000, Some(third))] },
             )]
             .into_iter()
             .collect(),
@@ -771,6 +871,36 @@ mod tests {
         assert_eq!(metrics.identity.fraction(), Some(0.5));
         assert_eq!(metrics.lanes[lane::LAUNCH].accuracy.fraction(), Some(0.8));
         assert_eq!(metrics.lanes[lane::DESKTOP_ID].accuracy.fraction(), Some(0.5));
+    }
+
+    #[test]
+    fn a_subject_that_ended_publishes_nothing_any_more() {
+        // The subject ends at 1500 ms: from there nothing is in force,
+        // which the interval after counts as the abstention it is, and
+        // which is no flip of the lane that was right until then.
+        let timeline = Timeline {
+            base_us: 0,
+            end_us: 3_000_000,
+            subjects: [(
+                "a".to_owned(),
+                SubjectTimeline { states: vec![(0, Some(state(Launch::UserApp, CpuNeed::Throughput, None))), (1_500_000, None)] },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let labels = labels(
+            r#"{"schema":1,"trace":"t","labels":[
+                {"unit":"a","from_ms":0,"to_ms":1500,"cpu":"throughput"},
+                {"unit":"a","from_ms":1500,"to_ms":3000,"cpu":"unknown"}]}"#,
+        );
+        let metrics = evaluate(&timeline, &labels);
+        let cpu = &metrics.lanes[lane::CPU];
+        assert_eq!(cpu.accuracy.fraction(), Some(1.0), "right until the end, abstaining after it");
+        assert_eq!(cpu.abstain.fraction(), Some(0.5), "half the labelled time was a correct abstention");
+        assert_eq!(cpu.flips, Flips { intervals: 2, max: 0, over_one: 0 }, "a subject ending is no flip of a lane");
+        let verdict = |name: &str| metrics.verdicts.iter().find(|verdict| verdict.name == name).expect(name);
+        assert!(verdict("behaviour latency").passed, "{}", verdict("behaviour latency").detail);
+        assert!(metrics.passed(), "{metrics}");
     }
 
     #[test]

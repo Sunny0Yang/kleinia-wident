@@ -12,10 +12,11 @@
 # file is captured again, by hand, after looking at what changed and why.
 #
 # With --metrics each trace is also measured against its labels and the
-# pass lines are printed. They do not decide the outcome here: the exit
-# code that judges them is not looked at, since the latency line is not
-# met by the scenarios a name rule does not cover, which conclude after a
-# dwell of their own.
+# pass lines decide: a replay that breaks one of them fails here, even
+# when the profiles are the ones frozen in the expected file. The latency
+# is held to two lines: identity and attention answers within 500 ms,
+# behaviour answers within 1500 ms, since those follow from what the
+# subject has been doing and take longer by construction.
 #
 # The tool is $WIDENT, else the one `just build` put into ./build-out/.
 
@@ -46,16 +47,26 @@ for trace in "$ROOT"/tests/traces/*.jsonl; do
         failed=$((failed + 1))
         continue
     fi
+    good=yes
     if [ "$METRICS" = yes ]; then
-        "$WIDENT" replay "$trace" --rules-dir "$ROOT/rules.d" --metrics --labels "$labels" >"$WORK/metrics" 2>&1
-        grep -E '^\[(PASS|FAIL)\]|^latency:' "$WORK/metrics" | sed 's/^/    /'
+        if "$WIDENT" replay "$trace" --rules-dir "$ROOT/rules.d" --metrics --labels "$labels" >"$WORK/metrics" 2>&1; then
+            echo "  PASS: the pass lines hold"
+        else
+            echo "  FAIL: a pass line is broken"
+            good=no
+        fi
+        grep -E '^\[(PASS|FAIL)\]|^latency' "$WORK/metrics" | sed 's/^/    /'
     fi
     if "$WIDENT" replay "$trace" --rules-dir "$ROOT/rules.d" --labels "$labels" --expected "$expected" >"$WORK/compared" 2>&1; then
         echo "  PASS: as expected"
-        passed=$((passed + 1))
     else
         echo "  FAIL: not as expected"
         sed 's/^/    /' "$WORK/compared" | head -n 12
+        good=no
+    fi
+    if [ "$good" = yes ]; then
+        passed=$((passed + 1))
+    else
         failed=$((failed + 1))
     fi
 done
