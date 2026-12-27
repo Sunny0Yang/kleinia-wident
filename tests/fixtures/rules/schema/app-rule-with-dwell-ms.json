@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "io.kleinia.test.dwell",
+  "scenarios": [
+    { "id": "build" }
+  ],
+  "apps": [
+    { "id": "slowpoke", "match": { "comm": ["slowpoke"] }, "scenario": "build", "confidence": 0.9, "dwell_ms": 4000 }
+  ]
+}

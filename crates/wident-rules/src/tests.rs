@@ -799,6 +799,248 @@ fn the_shipped_rules_classify_the_calibration_points() {
     assert_eq!(best(&[], "cpu"), None);
 }
 
+/// Every threshold of the built-in core pack, in declaration order.
+const CORE_THRESHOLDS: &[(&str, f64)] = &[
+    ("cpu_idle_cores", 0.01),
+    ("cpu_multi_cores", 2.0),
+    ("io_light_mb_s", 1.0),
+    ("io_heavy_mb_s", 10.0),
+    ("io_direction_share", 0.8),
+    ("io_sequential_kib", 64.0),
+    ("mem_grow_mb_s", 10.0),
+    ("gpu_active", 0.05),
+    ("gpu_busy", 0.25),
+    ("psi_some_pct", 1.0),
+    ("psi_high_pct", 10.0),
+];
+
+/// Every timing key of the built-in core pack, in declaration order.
+const CORE_TIMING: &[(&str, u64)] = &[
+    ("new_unit_step_ms", 100),
+    ("new_unit_max_ms", 2000),
+    ("undecided_ms", 500),
+    ("heartbeat_ms", 5000),
+    ("gpu_refresh_ms", 10000),
+    ("fallback_dwell_ms", 1000),
+    ("cooldown_ms", 2000),
+    ("quiet_ms", 3000),
+    ("system_dwell_ms", 3000),
+    ("psi_window_ms", 2000),
+    ("psi_threshold_us", 20000),
+];
+
+/// A pack with the id of the built-in core, carrying every threshold and
+/// timing key except the timing keys named in `omit_timing`, the threshold
+/// keys named in `omit_thresholds`, and with the timing keys named in
+/// `zero_timing` set to zero. A replacement of the core is the smallest
+/// case that can leave a merged rule set incomplete, because it is the
+/// only pack that every other pack builds on.
+fn core_pack(omit_timing: &[&str], zero_timing: &[&str], omit_thresholds: &[&str]) -> String {
+    let thresholds = CORE_THRESHOLDS
+        .iter()
+        .filter(|(name, _)| !omit_thresholds.contains(name))
+        .map(|(name, value)| format!(r#""{name}":{value}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let timing = CORE_TIMING
+        .iter()
+        .filter(|(name, _)| !omit_timing.contains(name))
+        .map(|(name, value)| {
+            let value = if zero_timing.contains(name) { 0 } else { *value };
+            format!(r#""{name}":{value}"#)
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(r#"{{"schema":1,"id":"io.kleinia.core","thresholds":{{{thresholds}}},"timing":{{{timing}}}}}"#)
+}
+
+#[test]
+fn a_core_replacement_with_a_missing_cadence_is_refused_and_rolled_back() {
+    let core = core_pack(&["heartbeat_ms"], &[], &[]);
+    let (set, rejected) = load_packs(&[
+        ("00-core.json", &core),
+        ("10.json", r#"{"schema":1,"id":"p.after","scenarios":[{"id":"later"}]}"#),
+    ]);
+    assert_eq!(rejected.len(), 1, "{rejected:#?}");
+    assert_eq!(rejected[0].pack, "io.kleinia.core");
+    assert!(rejected[0].reason.contains("heartbeat_ms"), "{}", rejected[0].reason);
+    // The built-in core is still in effect, heartbeat included, and the
+    // pack loaded after the refused replacement is unaffected.
+    let builtin = RuleSet::builtin().0;
+    assert_eq!(set.timing().heartbeat_ms, builtin.timing().heartbeat_ms);
+    assert_eq!(set.thresholds().gpu_busy, builtin.thresholds().gpu_busy);
+    assert!(set.has_scenario("later"));
+    assert!(set.has_scenario("batch-compute"), "the core's own scenarios are still declared");
+    let ids: Vec<&str> = set.packs().iter().map(|pack| pack.id.as_str()).collect();
+    assert_eq!(ids, ["io.kleinia.core", "p.after"]);
+    assert!(set.packs()[0].builtin);
+    assert!(set.complete(), "the rolled-back rule set is fit for service");
+}
+
+#[test]
+fn a_core_replacement_missing_a_threshold_is_refused_and_rolled_back() {
+    let core = core_pack(&[], &[], &["io_heavy_mb_s"]);
+    let (set, rejected) = load_packs(&[("00-core.json", &core)]);
+    assert_eq!(rejected.len(), 1, "{rejected:#?}");
+    assert_eq!(rejected[0].pack, "io.kleinia.core");
+    assert!(
+        rejected[0].reason.contains("threshold io_heavy_mb_s is not defined"),
+        "{}",
+        rejected[0].reason
+    );
+    assert_eq!(
+        set.thresholds().io_heavy_mb_s,
+        RuleSet::builtin().0.thresholds().io_heavy_mb_s,
+        "the built-in core survives the refused replacement"
+    );
+}
+
+#[test]
+fn a_core_replacement_missing_a_dwell_key_is_refused_and_rolled_back() {
+    let core = core_pack(&["cooldown_ms"], &[], &[]);
+    let (set, rejected) = load_packs(&[("00-core.json", &core)]);
+    assert_eq!(rejected.len(), 1, "{rejected:#?}");
+    assert_eq!(rejected[0].pack, "io.kleinia.core");
+    assert!(
+        rejected[0].reason.contains("timing cooldown_ms is not defined"),
+        "{}",
+        rejected[0].reason
+    );
+    assert_eq!(
+        set.timing().cooldown_ms,
+        RuleSet::builtin().0.timing().cooldown_ms,
+        "the built-in core survives the refused replacement"
+    );
+}
+
+#[test]
+fn an_explicitly_zero_dwell_is_a_contract_and_loads() {
+    let core = core_pack(&[], &["fallback_dwell_ms", "cooldown_ms", "quiet_ms", "system_dwell_ms"], &[]);
+    let (set, rejected) = load_packs(&[("00-core.json", &core)]);
+    assert!(rejected.is_empty(), "{rejected:#?}");
+    let timing = set.timing();
+    assert_eq!(
+        (timing.fallback_dwell_ms, timing.cooldown_ms, timing.quiet_ms, timing.system_dwell_ms),
+        (0, 0, 0, 0),
+        "zero means no dwell, which a pack may declare on purpose"
+    );
+    assert!(set.complete(), "a declared zero dwell satisfies the invariant");
+}
+
+#[test]
+fn completeness_of_a_rule_set() {
+    // The state the engine would hang on: a zero heartbeat arms its timer
+    // at now+0 in a busy loop, which is exactly what an incomplete set
+    // carries and what `complete` exists to catch before service.
+    assert_eq!(Timing::default().heartbeat_ms, 0);
+    assert!(!RuleSet::empty().complete(), "nothing defined, nothing complete");
+    assert!(RuleSet::builtin().0.complete());
+    assert!(shipped().complete());
+}
+
+#[test]
+fn a_replacement_that_breaks_a_later_pack_is_refused_and_the_later_pack_survives() {
+    let (set, rejected) = load_packs(&[
+        (
+            "10.json",
+            r#"{"schema":1,"id":"p.base","profiles":[{"id":"snappy","cpu":"background","io":"none"}]}"#,
+        ),
+        (
+            "20.json",
+            r#"{"schema":1,"id":"p.user","apps":[
+              {"id":"r","match":{"comm":"x"},"profile":"snappy","confidence":0.5}
+            ]}"#,
+        ),
+        (
+            "30.json",
+            r#"{"schema":1,"id":"p.base","scenarios":[{"id":"replaced"}]}"#,
+        ),
+    ]);
+    assert_eq!(rejected.len(), 1, "{rejected:#?}");
+    assert_eq!(rejected[0].pack, "p.base");
+    assert!(rejected[0].path.ends_with("30.json"), "{}", rejected[0].path);
+    assert!(
+        rejected[0].reason.contains("profile \"snappy\" is not declared"),
+        "{}",
+        rejected[0].reason
+    );
+    // The earlier definition of the profile is still in effect, the rule
+    // that uses it still loads, and the replacement declared nothing.
+    assert_eq!(
+        set.profile_needs("snappy"),
+        Some(Needs { cpu: Some(CpuNeed::Background), io: Some(IoNeed::None), mem: None })
+    );
+    let hit = set.match_name(&view(&[("comm", &["x"])]));
+    assert_eq!(hit.winner.expect("matches").needs, set.profile_needs("snappy").unwrap());
+    assert!(!set.has_scenario("replaced"));
+    let ids: Vec<&str> = set.packs().iter().map(|pack| pack.id.as_str()).collect();
+    assert_eq!(ids, ["io.kleinia.core", "p.base", "p.user"]);
+}
+
+#[test]
+fn a_replacement_stays_in_effect_when_only_an_unrelated_pack_is_refused() {
+    let (set, rejected) = load_packs(&[
+        ("10.json", r#"{"schema":1,"id":"p.a","timing":{"heartbeat_ms":9000}}"#),
+        (
+            "20.json",
+            r#"{"schema":1,"id":"p.bad","apps":[{"id":"r","match":{"comm":"x"},"confidence":0.9}]}"#,
+        ),
+        ("30.json", r#"{"schema":1,"id":"p.a","timing":{"heartbeat_ms":8000}}"#),
+    ]);
+    assert_eq!(rejected.len(), 1, "{rejected:#?}");
+    assert_eq!(rejected[0].pack, "p.bad");
+    assert_eq!(set.timing().heartbeat_ms, 8000, "the replacement of p.a took effect");
+    let ids: Vec<&str> = set.packs().iter().map(|pack| pack.id.as_str()).collect();
+    assert_eq!(ids, ["io.kleinia.core", "p.a"]);
+}
+
+#[test]
+fn sampling_intervals_below_the_sampler_minimum_are_refused() {
+    for (timing, needle) in [
+        (r#""timing":{"heartbeat_ms":50}"#, "timing heartbeat_ms must be at least 100"),
+        (r#""timing":{"gpu_refresh_ms":99}"#, "timing gpu_refresh_ms must be at least 100"),
+        (r#""timing":{"undecided_ms":10}"#, "timing undecided_ms must be at least 100"),
+    ] {
+        let pack = format!(r#"{{"schema":1,"id":"p.t",{timing}}}"#);
+        let (set, rejected) = load_packs(&[("10.json", &pack)]);
+        assert_eq!(rejected.len(), 1, "{pack}");
+        assert!(rejected[0].reason.contains(needle), "{}", rejected[0].reason);
+        assert_eq!(
+            set.timing().heartbeat_ms,
+            RuleSet::builtin().0.timing().heartbeat_ms,
+            "the refused value never lands in the rule set"
+        );
+    }
+    let (set, rejected) = load_packs(&[
+        ("10.json", r#"{"schema":1,"id":"p.t","timing":{"heartbeat_ms":100,"new_unit_step_ms":100}}"#),
+    ]);
+    assert!(rejected.is_empty(), "{rejected:#?}");
+    assert_eq!(
+        (set.timing().heartbeat_ms, set.timing().new_unit_step_ms),
+        (100, 100),
+        "the sampler minimum itself is allowed"
+    );
+}
+
+#[test]
+fn every_registered_invalid_fixture_is_refused_for_its_recorded_reason() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/rules"));
+    let expected = std::fs::read_to_string(root.join("expected.txt")).expect("expected.txt is read");
+    for line in expected.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (file, needle) = line.split_once(':').expect("a file and the reason");
+        let (_, rejected) = RuleSet::load_file(&root.join("invalid").join(file));
+        assert!(!rejected.is_empty(), "{file} must be refused");
+        assert!(
+            rejected.iter().any(|rejected| rejected.reason.contains(needle.trim())),
+            "{file}: {needle:?} not in {rejected:#?}"
+        );
+    }
+}
+
 proptest! {
     #[test]
     fn packs_load_the_same_whatever_the_order_they_are_created_in(

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kleinia.io/schemas/wident/rulepack-1.json",
   "title": "wident rule pack, format 1",
-  "description": "One JSON file is one rule pack. A pack declares rules; it never carries a weight or a numeric threshold of its own. Behaviour is quantised into level attributes (cpu.cores, io.rate, gpu.decode, ...) by the daemon from the numbers in the thresholds section, and rules only combine facts. Packs are loaded from every rules directory in ascending precedence of the directory (/usr/lib/kleinia/wident/rules.d before /etc/kleinia/wident/rules.d) and, within a directory, in byte order of the file name, so file names carry a numeric prefix. A built-in core pack is always loaded first; a pack with the same id as an earlier pack replaces that earlier pack whole (no field-level merge), a new id is appended, and arrays are appended. Inside an array, an entry with the id of an earlier entry replaces that entry whole, with one exception that keeps packs safe to write: an entry that has neither conditions nor effects only declares its name and never replaces anything, so listing a name another pack has already defined changes nothing. Each name must be declared by an earlier entry or by an entry of the same pack before a rule of that pack refers to it. The four override.<section> keys replace the whole accumulated array of that section instead of appending to it.",
+  "description": "One JSON file is one rule pack. A pack declares rules; it never carries a weight or a numeric threshold of its own. Behaviour is quantised into level attributes (cpu.cores, io.rate, gpu.decode, ...) by the daemon from the numbers in the thresholds section, and rules only combine facts. Packs are loaded from every rules directory in ascending precedence of the directory (/usr/lib/kleinia/wident/rules.d before /etc/kleinia/wident/rules.d) and, within a directory, in byte order of the file name, so file names carry a numeric prefix. A built-in core pack is always loaded first; a pack with the same id as an earlier pack replaces that earlier pack whole (no field-level merge), a new id is appended, and arrays are appended. A replacement takes effect only when the whole load sequence still passes validation with it in place: one that is itself invalid, that leaves the merged rule set without a threshold or a timing key, or that breaks a pack loaded after it, is refused, the earlier pack stays in effect, and the refusal names every reason. Inside an array, an entry with the id of an earlier entry replaces that entry whole, with one exception that keeps packs safe to write: an entry that has neither conditions nor effects only declares its name and never replaces anything, so listing a name another pack has already defined changes nothing. Each name must be declared by an earlier entry or by an entry of the same pack before a rule of that pack refers to it. The four override.<section> keys replace the whole accumulated array of that section instead of appending to it. This schema checks one file in isolation; whether the merged rule set of all packs in effect is complete, and which packs survive their own loading, is decided by the loader when the packs are read.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "id"],
@@ -17,11 +17,11 @@
     },
     "thresholds": {
       "$ref": "#/$defs/thresholds",
-      "description": "Numbers the daemon quantises behaviour with. Entries override earlier packs key by key."
+      "description": "Numbers the daemon quantises behaviour with. Entries override earlier packs key by key. A pack that carries the section must carry it complete; the loader refuses any pack whose inclusion leaves a threshold of the merged rule set undefined."
     },
     "timing": {
       "$ref": "#/$defs/timing",
-      "description": "Sampling cadence and anti-flapping durations in milliseconds. Entries override earlier packs key by key."
+      "description": "Sampling cadence and anti-flapping durations in milliseconds. Entries override earlier packs key by key. A pack that carries the section must carry it complete; the loader refuses any pack whose inclusion leaves a timing key of the merged rule set undefined."
     },
     "apps": {
       "$ref": "#/$defs/appRules",
@@ -260,7 +260,20 @@
     "thresholds": {
       "type": "object",
       "additionalProperties": false,
-      "description": "A rule set must define every threshold; the built-in core pack does. Unit prefixes: mb = 10^6 bytes, kib = 1024 bytes, pct = percent of the interval. The order relation between paired thresholds (cpu_idle_cores < cpu_multi_cores, io_light_mb_s < io_heavy_mb_s, gpu_active < gpu_busy, psi_some_pct < psi_high_pct) is checked when the pack is loaded.",
+      "required": [
+        "cpu_idle_cores",
+        "cpu_multi_cores",
+        "io_light_mb_s",
+        "io_heavy_mb_s",
+        "io_direction_share",
+        "io_sequential_kib",
+        "mem_grow_mb_s",
+        "gpu_active",
+        "gpu_busy",
+        "psi_some_pct",
+        "psi_high_pct"
+      ],
+      "description": "A pack need not carry this section, but a section it carries must be complete: the loader merges the keys of successive packs and refuses any pack whose inclusion leaves a threshold of the merged rule set undefined or not a positive number; the built-in core pack defines every one of them. This schema checks one file in isolation, the loader checks the merged rule set as a whole. Unit prefixes: mb = 10^6 bytes, kib = 1024 bytes, pct = percent of the interval. The order relation between paired thresholds (cpu_idle_cores < cpu_multi_cores, io_light_mb_s < io_heavy_mb_s, gpu_active < gpu_busy, psi_some_pct < psi_high_pct) is checked when the pack is loaded.",
       "properties": {
         "cpu_idle_cores": { "type": "number", "exclusiveMinimum": 0, "description": "Average busy cores below which cpu.cores is none." },
         "cpu_multi_cores": { "type": "number", "exclusiveMinimum": 0, "description": "Average busy cores from which cpu.cores is multi; between the two it is single." },
@@ -278,19 +291,32 @@
     "timing": {
       "type": "object",
       "additionalProperties": false,
-      "description": "A rule set must define every value; the built-in core pack does.",
+      "required": [
+        "new_unit_step_ms",
+        "new_unit_max_ms",
+        "undecided_ms",
+        "heartbeat_ms",
+        "gpu_refresh_ms",
+        "fallback_dwell_ms",
+        "cooldown_ms",
+        "quiet_ms",
+        "system_dwell_ms",
+        "psi_window_ms",
+        "psi_threshold_us"
+      ],
+      "description": "A pack need not carry this section, but a section it carries must be complete: the loader merges the keys of successive packs and refuses any pack whose inclusion leaves a timing key of the merged rule set undefined; the built-in core pack defines every one of them. An explicit 0 is legal for the four dwell keys and means no dwell; every other key must be positive. The five sampling intervals must be at least 100 milliseconds: the sampler cannot measure a rate across a shorter interval than that, so a shorter cadence would never produce a level. This schema checks one file in isolation; the loader in addition checks the merged rule set as a whole, including the relations between psi_window_ms and psi_threshold_us and between new_unit_step_ms and new_unit_max_ms.",
       "properties": {
-        "new_unit_step_ms": { "type": "integer", "minimum": 1, "description": "First sampling interval of a subject that just appeared or woke up." },
-        "new_unit_max_ms": { "type": "integer", "minimum": 1, "description": "Ceiling the doubling sampling interval reaches while a subject is new." },
-        "undecided_ms": { "type": "integer", "minimum": 1, "description": "Sampling interval of an active subject whose conclusions are still settling." },
-        "heartbeat_ms": { "type": "integer", "minimum": 1, "description": "Sampling interval of an active subject whose conclusions are stable." },
-        "gpu_refresh_ms": { "type": "integer", "minimum": 1, "description": "Minimum age of a task's DRM descriptor set before it is scanned again." },
-        "fallback_dwell_ms": { "type": "integer", "minimum": 0, "description": "Dwell of behaviour rules and scenario definitions that give none." },
-        "cooldown_ms": { "type": "integer", "minimum": 0, "description": "Minimum time a published value stays before a less urgent one may replace it." },
-        "quiet_ms": { "type": "integer", "minimum": 0, "description": "How long a less urgent or lateral proposal must persist before it is published." },
-        "system_dwell_ms": { "type": "integer", "minimum": 0, "description": "How long the focused subject and its scenario must be unchanged before the scenario becomes the system-wide one." },
-        "psi_window_ms": { "type": "integer", "enum": [2000, 4000, 6000, 8000, 10000], "description": "Window of the pressure triggers, in milliseconds: a multiple of two seconds, the only length an unprivileged process may register, and at most ten seconds." },
-        "psi_threshold_us": { "type": "integer", "exclusiveMinimum": 0, "description": "Stall time within the window that arms a pressure trigger." }
+        "new_unit_step_ms": { "type": "integer", "minimum": 100, "description": "First sampling interval of a subject that just appeared or woke up; the interval doubles until new_unit_max_ms." },
+        "new_unit_max_ms": { "type": "integer", "minimum": 100, "description": "Ceiling the doubling sampling interval reaches while a subject is new." },
+        "undecided_ms": { "type": "integer", "minimum": 100, "description": "Sampling interval of an active subject whose conclusions are still settling." },
+        "heartbeat_ms": { "type": "integer", "minimum": 100, "description": "Sampling interval of an active subject whose conclusions are stable." },
+        "gpu_refresh_ms": { "type": "integer", "minimum": 100, "description": "Minimum age of a task's DRM descriptor set before it is scanned again." },
+        "fallback_dwell_ms": { "type": "integer", "minimum": 0, "description": "Dwell of behaviour rules and scenario definitions that give none. 0 is legal and means the conclusion is proposed at once." },
+        "cooldown_ms": { "type": "integer", "minimum": 0, "description": "Minimum time a published value stays before a less urgent one may replace it. 0 is legal and means no cooldown." },
+        "quiet_ms": { "type": "integer", "minimum": 0, "description": "How long a less urgent or lateral proposal must persist before it is published. 0 is legal and means no quiet period." },
+        "system_dwell_ms": { "type": "integer", "minimum": 0, "description": "How long the focused subject and its scenario must be unchanged before the scenario becomes the system-wide one. 0 is legal and means no dwell." },
+        "psi_window_ms": { "type": "integer", "minimum": 100, "enum": [2000, 4000, 6000, 8000, 10000], "description": "Window of the pressure triggers, in milliseconds: a multiple of two seconds, the only length an unprivileged process may register, and at most ten seconds." },
+        "psi_threshold_us": { "type": "integer", "exclusiveMinimum": 0, "description": "Stall time within the window that arms a pressure trigger, in microseconds: at least one, and no more than the window itself (checked when the pack is loaded)." }
       }
     }
   }

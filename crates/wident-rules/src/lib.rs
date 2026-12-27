@@ -33,10 +33,17 @@
 //! always exist. Then every `*.json` file of every directory is loaded, the
 //! directories in the order given and the files in byte order of their
 //! names. A pack that is invalid is refused as a whole and reported; the
-//! packs around it are not affected. Inside an array, an entry with the id
-//! of an earlier entry replaces it (later-loaded wins), except for an entry
-//! that only declares a name. The keys `override.<section>` replace a whole
-//! array. Thresholds and timing merge key by key.
+//! packs around it are not affected. A pack with the id of an earlier pack
+//! replaces that earlier pack whole, and the replacement takes effect only
+//! when the whole load sequence still passes validation with it in place:
+//! a replacement that leaves the merged rule set incomplete or breaks a
+//! pack after it is rolled back, and the earlier pack stays in effect.
+//! Inside an array, an entry with the id of an earlier entry replaces it
+//! (later-loaded wins), except for an entry that only declares a name. The
+//! keys `override.<section>` replace a whole array. Thresholds and timing
+//! merge key by key, and a merged set that is left without a threshold or
+//! a timing key is refused; [`RuleSet::complete`] reports that invariant
+//! to a caller about to put the set into service.
 
 pub mod file;
 mod load;
@@ -51,7 +58,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use wident_model::{key, CpuNeed, IoNeed, MemNeed, RejectedPack};
 
-use load::Builder;
+use load::{Builder, TimingGiven};
 
 pub use predicate::{Condition, Predicate};
 pub use view::View;
@@ -291,6 +298,9 @@ pub struct RuleSet {
     packs: Vec<PackInfo>,
     thresholds: Thresholds,
     timing: Timing,
+    /// Which timing keys the packs in effect have defined, needed because
+    /// the four dwell keys may legitimately be zero.
+    timing_given: TimingGiven,
     profiles: Vec<ProfileDef>,
     scenarios: Vec<ScenarioDef>,
     apps: Vec<NameRule>,
@@ -337,6 +347,25 @@ impl RuleSet {
     /// Timing in effect.
     pub fn timing(&self) -> &Timing {
         &self.timing
+    }
+
+    /// Whether the rule set satisfies every invariant the loader enforces
+    /// on a merged set: every threshold a finite positive number, every
+    /// cadence timing defined and positive, the five sampling intervals at
+    /// least 100 ms, the four dwell keys defined (an explicit zero is
+    /// legal and means "no dwell"), and the pressure window relations
+    /// intact. The engine derives its timers from these numbers, and a
+    /// zero heartbeat would arm one at now+0 in a busy loop, so a caller
+    /// that is about to put a rule set into service refuses an incomplete
+    /// one outright.
+    pub fn complete(&self) -> bool {
+        load::completeness_reasons(self).is_empty()
+    }
+
+    /// Why the rule set fails the completeness invariant; empty when it is
+    /// complete. See [`RuleSet::complete`].
+    pub fn completeness_reasons(&self) -> Vec<String> {
+        load::completeness_reasons(self)
     }
 
     /// Every declared scenario name, in declaration order.
@@ -492,13 +521,15 @@ impl Effects {
 }
 
 impl RuleSet {
-    /// An empty rule set: nothing declared, thresholds and timing zero. Only
-    /// the built-in core pack is ever merged into it.
+    /// An empty rule set: nothing declared, thresholds and timing zero, no
+    /// timing key defined. Only the built-in core pack is ever merged into
+    /// it.
     fn empty() -> Self {
         Self {
             packs: Vec::new(),
             thresholds: Thresholds::default(),
             timing: Timing::default(),
+            timing_given: TimingGiven::default(),
             profiles: Vec::new(),
             scenarios: Vec::new(),
             apps: Vec::new(),
