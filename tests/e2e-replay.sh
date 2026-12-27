@@ -330,6 +330,23 @@ if count != metrics['publications']:
         interval=$((interval + 1))
     done
 
+    # --- 6. the image builds the runnable stage last ------------------
+    # podman builds the stages in the order of the file and tags the last
+    # one, so the runnable runtime stage has to come after the artifacts
+    # stage that only carries the RPM.
+    check "the last stage of dist/Containerfile is runtime" awk '
+        toupper($0) ~ /^[[:space:]]*FROM/ {
+            name = ""
+            for (i = 1; i < NF; i++) if (toupper($i) == "AS") name = $(i + 1)
+        }
+        END {
+            if (name != "runtime") {
+                printf "the last FROM stage is named %s\n", (name == "" ? "nothing" : name) > "/dev/stderr"
+                exit 1
+            }
+        }
+    ' "$ROOT/dist/Containerfile"
+
     check_py "no process of the daemon is left" "
 import os, subprocess, sys
 found = subprocess.run(['pgrep', '-f', 'wident replay .*$ADDR'], capture_output=True, text=True).stdout.split()

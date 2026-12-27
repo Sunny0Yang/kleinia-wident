@@ -2,11 +2,13 @@
 # Copyright (c) 2026 The Kleinia Authors
 #
 # OCI packaging for kleinia-wident, following the rpm-in-oci layout:
-#   runtime   (default)  fedora:44 + the RPM — runnable daemon image
 #   artifacts             FROM scratch carrying /rpms/*.rpm — the artifact
 #                         consumed by the kleinia assembly repo (artifacts.yml)
+#   runtime   (default)   fedora:44 + the RPM — runnable daemon image
 #   just image    ->  kleinia/kleinia-wident:<version> (local container store)
 #   just artifact ->  kleinia/kleinia-wident:rpm (RPM carrier)
+# The runtime stage stands last so that a plain build with no --target
+# produces the runnable daemon image.
 ARG FEDORA_VERSION=44
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS builder
 # clang-devel and pkgconf are for bindgen (the PipeWire bindings);
@@ -26,6 +28,9 @@ WORKDIR /src
 COPY . .
 RUN just package
 
+FROM scratch AS artifacts
+COPY --from=builder /src/build-out/*.rpm /rpms/
+
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS runtime
 # the daemon links PipeWire's client library; a PipeWire daemon is not
 # needed inside the image to run the binary
@@ -33,6 +38,3 @@ RUN dnf -y install pipewire-libs dbus-broker && dnf clean all
 COPY --from=builder /src/build-out/*.rpm /tmp/
 RUN rpm -Uvh /tmp/*.rpm && rm -f /tmp/*.rpm
 ENTRYPOINT ["/usr/bin/widentd"]
-
-FROM scratch AS artifacts
-COPY --from=builder /src/build-out/*.rpm /rpms/
