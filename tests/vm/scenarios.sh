@@ -14,7 +14,9 @@
 # Each scenario starts a workload in a scope of its own (or an application
 # the desktop starts), reads what the daemon publishes about it over the
 # system bus, and says PASS, FAIL or SKIP. Whatever comes out, the workload
-# is stopped at the end.
+# is stopped at the end. S7 launches the media player from the command
+# line; S8 drives the daemon with a fake of the desktop extension that
+# publishes the focus of the session.
 #
 # What the image lacks decides a few workloads. There is no fio: S3 and S4
 # read a large file with plain reads that bypass the page cache, so that
@@ -31,6 +33,7 @@ FAIL=0
 SKIPPED=0
 SCOPES=()
 CHILDREN=()
+FIFO=""
 
 ok()   { echo "PASS: $*"; PASS=$((PASS + 1)); }
 bad()  { echo "FAIL: $*"; FAIL=$((FAIL + 1)); }
@@ -45,6 +48,17 @@ cleanup()
         [ -n "$child" ] && kill "$child" >/dev/null 2>&1
     done
     pkill -u "$(id -u)" -f wident-vm-workload >/dev/null 2>&1
+    # Whatever was recorded is gone; one that survived the first kill is
+    # killed for good, and one that survives that is said.
+    for child in "${CHILDREN[@]:-}"; do
+        [ -n "$child" ] || continue
+        kill -0 "$child" >/dev/null 2>&1 || continue
+        sleep 0.5
+        kill -9 "$child" >/dev/null 2>&1
+        kill -0 "$child" >/dev/null 2>&1 && echo "cleanup: workload $child survived SIGKILL" >&2
+    done
+    exec 3>&- 2>/dev/null || true
+    [ -n "$FIFO" ] && rm -f "$FIFO"
 }
 trap cleanup EXIT
 
@@ -97,11 +111,14 @@ print("cpu", p["axes"]["cpu"]["value"], "io", p["axes"]["io"]["value"], "scenari
 }
 
 # in_scope <name> <command...> — runs the command in a user scope named
-# <name>.scope, in the background.
+# <name>.scope, in the background. The scope is fenced so that a workload
+# cannot run away: at most 256 MiB of memory and no swap for it, and it is
+# ended ten minutes in at the latest, hard-killed two seconds after that.
 in_scope()
 {
     local name="$1"; shift
-    systemd-run --user --scope --quiet --unit="$name" "$@" &
+    systemd-run --user --scope -p MemoryMax=256M -p MemorySwapMax=0 --quiet --unit="$name" \
+        timeout -k 2 600 "$@" &
     CHILDREN+=($!)
     SCOPES+=("$name")
 }
@@ -276,10 +293,18 @@ s4()
     direct_reader s4
     in_scope wident-s4-random python3 /tmp/wident-vm-workload-s4 "$file" random
     local subject="$ME/wident-s4-random.scope"
-    if await "$subject" 15 "p['axes']['io']['value'] in ('latency', 'unknown')"; then
-        ok "S4: a 4 KiB random reader is io latency or unknown, and not a stream"
+    if ! await "$subject" 15 "p['axes']['io']['value'] == 'latency'"; then
+        bad "S4: a 4 KiB random reader is not io latency: $(says "$subject")"
+        systemctl --user stop wident-s4-random.scope >/dev/null 2>&1
+        return
+    fi
+    # A reader of single pages is never a stream: what it says two seconds
+    # later is what it says for good, and not a fall-back to unknown.
+    sleep 2
+    if holds "$subject" "p['axes']['io']['value'] != 'unknown'"; then
+        ok "S4: a 4 KiB random reader is io latency, and not unknown two seconds later"
     else
-        bad "S4: io must be latency or unknown: $(says "$subject")"
+        bad "S4: io was latency and is $(says "$subject") two seconds later"
     fi
     systemctl --user stop wident-s4-random.scope >/dev/null 2>&1
 }
@@ -287,6 +312,10 @@ s4()
 # --------------------------------------------------------------- S5
 s5()
 {
+    if ! busctl --user call org.freedesktop.DBus NameHasOwner io.kleinia.Desktop >/dev/null 2>&1; then
+        skip "S5: nothing on the session bus owns io.kleinia.Desktop, so no attention is ever published and the assertion that the subject is not focused cannot fail; the scenario needs the focus publisher of the desktop"
+        return
+    fi
     cat >/tmp/wident-vm-workload-s5 <<'SPIN'
 import sys, time
 end = time.monotonic() + float(sys.argv[1])
@@ -340,21 +369,157 @@ CALL
 }
 
 # --------------------------------------------------------------- S7
+# close_celluloid — ends the player and the invocation of Flatpak that
+# carries it, whatever became of them.
+close_celluloid()
+{
+    pkill -u "$(id -u)" -f '[Cc]elluloid' >/dev/null 2>&1
+}
+
 s7()
 {
     flatpak info io.github.celluloid_player.Celluloid >/dev/null 2>&1 || { skip "S7: Celluloid is not installed"; return; }
+    local video
+    video="${WIDENT_TEST_VIDEO:-$(find /usr/share /usr/local/share -xdev -type f \( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.avi' \) 2>/dev/null | head -n 1)}"
+    [ -n "$video" ] || { skip "S7: no video file to play"; return; }
     local engines
     engines="$(grep -ls '^drm-engine-' /proc/*/fdinfo/* 2>/dev/null | wc -l)"
     [ "$engines" -gt 0 ] || { skip "S7: no DRM descriptor of any process reports engine statistics on this machine, which the scenario needs"; return; }
-    skip "S7: playing a video needs the desktop driven by hand"
+    close_celluloid
+    timeout -k 2 120 flatpak run io.github.celluloid_player.Celluloid "$video" >/dev/null 2>&1 &
+    local player=$!
+    CHILDREN+=("$player")
+    local subject; subject="$(first_subject "app-flatpak-io.github.celluloid_player.Celluloid-" 15)"
+    if [ -z "$subject" ]; then
+        close_celluloid
+        bad "S7: no subject of Celluloid appeared within 15 s"
+        return
+    fi
+    if await "$subject" 30 "p['scenario'] == 'video-playback'"; then
+        ok "S7: Celluloid playing $video is scenario video-playback: $(says "$subject")"
+    else
+        bad "S7: a playing Celluloid is not video-playback: $(says "$subject")"
+    fi
+    close_celluloid
 }
 
 # --------------------------------------------------------------- S8
+# The fake of the desktop extension that drives this scenario: it owns
+# io.kleinia.Desktop on the session bus and emits io.kleinia.Focus1's
+# FocusChanged and WindowsChanged, one change per JSON line on its
+# standard input — {"focus": {"app_id": .., "pid": .., "title": ..,
+# "fullscreen": ..}, "windows": [[pid, fullscreen], ..]}, "focus": null
+# for no focused window at all. It exits at the end of its input.
+fake_publisher()
+{
+    cat >/tmp/wident-vm-workload-s8-publisher.py <<'PUBLISHER'
+import json, sys
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+NAME = "io.kleinia.Desktop"
+PATH = "/io/kleinia/Desktop"
+INTERFACE = "io.kleinia.Focus1"
+
+connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+owned = connection.call_sync(
+    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+    "RequestName",
+    # Flag 2 replaces whoever may own the name already.
+    GLib.Variant("(su)", (NAME, 2)),
+    GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, -1, None,
+).unpack()[0]
+print("NAME", owned, flush=True)
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    change = json.loads(line)
+    focus = change.get("focus")
+    if focus is None:
+        connection.emit_signal(None, PATH, INTERFACE, "FocusChanged",
+                               GLib.Variant("(susbb)", ("", 0, "", False)))
+    else:
+        connection.emit_signal(None, PATH, INTERFACE, "FocusChanged",
+                               GLib.Variant("(susbb)", (focus["app_id"], focus["pid"],
+                                                        focus.get("title", ""), bool(focus.get("fullscreen", False)))))
+    connection.emit_signal(None, PATH, INTERFACE, "WindowsChanged",
+                           GLib.Variant("(a(ub))", ([tuple(window) for window in change.get("windows", [])],)))
+    print("EMITTED", flush=True)
+PUBLISHER
+}
+
 s8()
 {
-    busctl --user call org.freedesktop.DBus NameHasOwner io.kleinia.Desktop >/dev/null 2>&1 ||
-        { skip "S8: nothing on the session bus publishes the focus: the desktop extension running in this session is not the one that does"; return; }
-    skip "S8: switching windows needs the desktop driven by hand"
+    python3 -c 'import gi' >/dev/null 2>&1 || { skip "S8: the fake publisher needs python3-gobject"; return; }
+    fake_publisher
+    # A subject of its own to look at.
+    systemctl --user stop wident-s8-idle.scope >/dev/null 2>&1
+    in_scope wident-s8-idle sleep 120
+    local subject="$ME/wident-s8-idle.scope"
+    await "$subject" 10 "p is not None" || { bad "S8: the idle scope did not become a subject"; return; }
+    await "$subject" 5 "p['attention']['state'] == 'unknown'" || { bad "S8: attention is known before anyone publishes a focus: $(says "$subject")"; return; }
+    local pid; pid="$(systemctl --user show -p MainPID --value wident-s8-idle.scope)"
+    [ -n "$pid" ] && [ "$pid" != 0 ] || { bad "S8: the idle scope has no main process to name as focused"; return; }
+
+    FIFO="/tmp/wident-s8-stdin-$$"
+    mkfifo "$FIFO"
+    python3 /tmp/wident-vm-workload-s8-publisher.py <"$FIFO" >/tmp/wident-vm-workload-s8-publisher.log 2>&1 &
+    local publisher=$!
+    CHILDREN+=("$publisher")
+    # Opening the write end waits for the publisher to hold the read end,
+    # and keeps it open, so that the publisher reads one change per line
+    # and only ends when the write end is closed again.
+    exec 3>"$FIFO"
+    local owned=no
+    local deadline=$((SECONDS + 10))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        if busctl --user call org.freedesktop.DBus NameHasOwner io.kleinia.Desktop >/dev/null 2>&1; then
+            owned=yes
+            break
+        fi
+        sleep 0.2
+    done
+    if [ "$owned" = no ]; then
+        bad "S8: the fake publisher did not own io.kleinia.Desktop within 10 s"
+        exec 3>&-
+        return
+    fi
+
+    # From nothing to focused: the publisher names the main process of the
+    # idle scope as the focused window.
+    printf '{"focus": {"app_id": "", "pid": %s, "title": "S8", "fullscreen": false}, "windows": [[%s, false]]}\n' "$pid" "$pid" >&3
+    if await "$subject" 10 "p['attention']['state'] == 'focused'"; then
+        ok "S8: the focus of the fake publisher makes the idle scope focused"
+    else
+        bad "S8: attention is $(says "$subject") while the fake publisher names its process as focused"
+    fi
+
+    # ...and away again: with a focus published and nothing focused, the
+    # scope is in the background and no longer unknown.
+    printf '{"focus": null, "windows": []}\n' >&3
+    if await "$subject" 10 "p['attention']['state'] == 'background'"; then
+        ok "S8: when the focus moves to nothing, the scope falls back to background"
+    else
+        bad "S8: attention is $(says "$subject") after the fake publisher dropped its focus"
+    fi
+
+    exec 3>&-
+    # The publisher ends at the end of its input; one that does not is
+    # killed, and the scenario says so.
+    deadline=$((SECONDS + 5))
+    while kill -0 "$publisher" >/dev/null 2>&1 && [ "$SECONDS" -lt "$deadline" ]; do
+        sleep 0.2
+    done
+    if kill -0 "$publisher" >/dev/null 2>&1; then
+        kill "$publisher" >/dev/null 2>&1
+        bad "S8: the fake publisher did not exit at the end of its input"
+    else
+        ok "S8: the fake publisher exited with its input"
+    fi
+    systemctl --user stop wident-s8-idle.scope >/dev/null 2>&1
 }
 
 # --------------------------------------------------------------- main
