@@ -3,6 +3,7 @@
 # wrong in exactly one way, and the text names that way.
 condition-free-match.json: needs a non-empty match object
 confidence-of-the-wrong-kind.json: invalid type: string "high", expected f64
+core-without-heartbeat.json: timing heartbeat_ms is not defined by any pack in effect
 invalid-regex.json: Unmatched [
 name-rule-tests-behaviour.json: "cpu.cores" is not an identity attribute
 no-id.json: missing field `id`
@@ -17,3 +18,4 @@ unknown-profile-reference.json: profile "snappy" is not declared
 unknown-scenario-reference.json: scenario "telepathy" is not declared
 unknown-section.json: unknown field `vibes`
 unknown-threshold.json: unknown field `cpu_light_cores`
+zero-heartbeat.json: timing heartbeat_ms must be at least 1
