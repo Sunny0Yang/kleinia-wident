@@ -65,6 +65,8 @@ pub struct Driver {
     steps: Vec<Step>,
     timers_fired: u64,
     published: Vec<(u64, String, Profile)>,
+    /// The subjects the core took away, with the time.
+    removals: Vec<(u64, String)>,
     system: Vec<(u64, SystemState)>,
 }
 
@@ -78,6 +80,7 @@ impl Driver {
             steps: Vec::new(),
             timers_fired: 0,
             published: Vec::new(),
+            removals: Vec::new(),
             system: Vec::new(),
         }
     }
@@ -165,7 +168,10 @@ impl Driver {
                 Output::SystemChanged => {
                     self.system.push((at_us, self.engine.system_state(at_us)));
                 }
-                Output::Command(_) | Output::SubjectRemoved { .. } => {}
+                Output::SubjectRemoved { unit } => {
+                    self.removals.push((at_us, unit.clone()));
+                }
+                Output::Command(_) => {}
             }
             self.steps.push(Step { at_us, output });
         }
@@ -197,17 +203,27 @@ impl Replay {
         for entry in driver.published {
             by_unit.entry(entry.1.clone()).or_default().push(entry);
         }
-        let subjects = by_unit
+        // A removal ends what was in force: from then on nothing is
+        // published for the subject, which is how the daemon answers for
+        // a subject that is gone, until a coming-back begins a new state.
+        // What was published and when the subject was taken away are
+        // merged into one timeline per subject.
+        let mut states: BTreeMap<String, Vec<(u64, Option<Published>)>> = by_unit
             .iter()
             .map(|(unit, profiles)| {
                 (
                     unit.clone(),
-                    SubjectTimeline {
-                        states: profiles.iter().map(|(at, _, profile)| (*at, Published::of(profile))).collect(),
-                    },
+                    profiles.iter().map(|(at, _, profile)| (*at, Some(Published::of(profile)))).collect(),
                 )
             })
             .collect();
+        for (at_us, unit) in &driver.removals {
+            states.entry(unit.clone()).or_default().push((*at_us, None));
+        }
+        for timeline in states.values_mut() {
+            timeline.sort_unstable_by_key(|(at_us, _)| *at_us);
+        }
+        let subjects = states.into_iter().map(|(unit, states)| (unit, SubjectTimeline { states })).collect();
         Replay {
             timeline: Timeline { base_us, end_us: driver.now_us, subjects },
             system: driver.system,
@@ -223,8 +239,14 @@ impl Replay {
     }
 
     /// The profile in force for `unit` at `at_us`; `None` before the first
-    /// one was published.
+    /// one was published, after the subject was taken away, and in the
+    /// gap of a subject that came back under the same name.
     pub fn profile_at(&self, unit: &str, at_us: u64) -> Option<&Profile> {
+        // Nothing is in force exactly when the timeline has no state for
+        // the moment, which is what its `None` states mark.
+        if self.timeline.subjects.get(unit).and_then(|subject| subject.at(at_us)).is_none() {
+            return None;
+        }
         let profiles = self.profiles_of(unit);
         let index = profiles.partition_point(|(at, _, _)| *at <= at_us);
         index.checked_sub(1).map(|index| &profiles[index].2)
@@ -244,6 +266,7 @@ impl Replay {
             steps: Vec::new(),
             timers_fired: 0,
             published: entries,
+            removals: Vec::new(),
             system: Vec::new(),
         };
         let mut replay = Self::from_driver(driver);
@@ -303,4 +326,41 @@ pub fn replay_file(path: &Path, rules: &RuleSet) -> Result<Replay, ReplayError> 
         path: path.display().to_string(),
         failure: ReplayFailure::Runaway(error),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wident_model::Manager;
+
+    #[test]
+    fn a_subject_that_is_taken_away_publishes_nothing_any_more() {
+        let mut driver = Driver::new(RuleSet::builtin().0);
+        driver
+            .handle(
+                1_000_000,
+                Event::UnitAppeared {
+                    manager: Manager::User(1000),
+                    unit: "app-wident-test.scope".to_owned(),
+                    cgroup: "user.slice/user-1000.slice/user@1000.service/app.slice/app-wident-test.scope".to_owned(),
+                    main_pid: Some(4242),
+                },
+            )
+            .expect("handled");
+        driver
+            .handle(
+                2_000_000,
+                Event::UnitRemoved {
+                    manager: Manager::User(1000),
+                    unit: "app-wident-test.scope".to_owned(),
+                },
+            )
+            .expect("handled");
+        let replay = Replay::from_driver(driver);
+        let unit = "user-1000/app-wident-test.scope";
+        assert_eq!(replay.profile_at(unit, 999_999), None, "nothing before the subject appeared");
+        assert!(replay.profile_at(unit, 1_500_000).is_some(), "the subject is served while it is there");
+        assert_eq!(replay.profile_at(unit, 2_000_000), None, "from the removal on nothing is in force");
+        assert!(replay.timeline.subjects[unit].at(3_000_000).is_none());
+    }
 }

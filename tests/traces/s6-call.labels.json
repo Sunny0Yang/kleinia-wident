@@ -4,6 +4,16 @@
  "labels": [
   {
    "unit": "user-1000/wident-s6-call.scope",
+   "from_ms": 0,
+   "to_ms": 11515,
+   "cpu": "unknown",
+   "io": "unknown",
+   "mem": "unknown",
+   "scenario": "unknown",
+   "attention": "unknown"
+  },
+  {
+   "unit": "user-1000/wident-s6-call.scope",
    "identity": {
     "launch": "session"
    },

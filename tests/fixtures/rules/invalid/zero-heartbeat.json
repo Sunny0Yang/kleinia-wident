@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "id": "io.kleinia.tuning",
+  "timing": {
+    "heartbeat_ms": 0
+  }
+}
