@@ -16,23 +16,58 @@ build:
 	cp build-out/target/release/widentd build-out/target/release/wident build-out/
 
 # Run the workspace test suite (unit, integration and replay tests; live
-# tests are #[ignore]d, run them with
-# `cargo test -p wident-providers -- --ignored --nocapture`), then the
+# tests are #[ignore]d and belong to `just test-live`), then the
 # end-to-end test of the replay mode on a private bus
 # (tests/e2e-replay.sh prints SKIPPED and exits 0 when no private bus is available),
-# then every recorded trace against the profiles frozen for it (tests/traces.sh)
+# then every recorded trace against the profiles frozen for it, measured
+# against its labels and the pass lines (tests/traces.sh --metrics)
 test: build
 	CARGO_TARGET_DIR=./build-out/target cargo test
 	tests/e2e-replay.sh
-	tests/traces.sh
+	tests/traces.sh --metrics
+
+# The live tests of wident-providers touch the real system, so they are
+# run by hand and not with `just test`. Their whole output lands in
+# build-out/test-live.log. A test that skips says "SKIP: <reason>" on its
+# error stream; every skip must be one this environment expects, so that a
+# test which quietly does nothing is never mistaken for one that passed.
+test-live:
+	#!/bin/sh
+	set -eu
+	mkdir -p build-out
+	log=build-out/test-live.log
+	status=0
+	CARGO_TARGET_DIR=./build-out/target cargo test -p wident-providers -- --ignored --nocapture >"$log" 2>&1 || status=$?
+	sed -n 's/^SKIP: //p' "$log" | sort -u >build-out/test-live.skips
+	unexpected=0
+	while IFS= read -r reason; do
+		[ -n "$reason" ] || continue
+		case "$reason" in
+			"this test needs root") ;;
+			"/usr/bin/rpm is not installed") ;;
+			"needs root and WIDENT_TEST_PIPEWIRE_UID naming another user") ;;
+			*) echo "test-live: a skip this environment does not expect: $reason"; unexpected=1 ;;
+		esac
+	done <build-out/test-live.skips
+	grep -E '^test result:' "$log" || true
+	exit "$((status > unexpected ? status : unexpected))"
+
+# What the daemon costs on the machine the build was made on, from its own
+# figures and the kernel's: the three storms of processes unless modes are
+# named, several as one argument — `just test-overhead "idle interactive"`
+# (tests/host-overhead.sh starts the daemon as the user, fenced, on a bus of
+# its own, and takes it down again)
+test-overhead modes="stress":
+	tests/host-overhead.sh {{modes}}
 
 # The gate for a change to the rule packs: the schema by an independent
 # validator, the daemon's own loading, that a pack which must be refused
 # is (tests/rules.sh needs `pip install check-jsonschema`), and that the
-# recorded traces still amount to what is frozen for them (tests/traces.sh)
+# recorded traces still amount to what is frozen for them, measured
+# against the pass lines (tests/traces.sh --metrics)
 lint-rules: build
 	tests/rules.sh
-	tests/traces.sh
+	tests/traces.sh --metrics
 
 # Package the daemon, the tool, the unit, the bus policy and the rule packs
 # into an RPM. packaging/install-destdir.sh stages everything under

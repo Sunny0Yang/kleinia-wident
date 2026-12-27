@@ -6,6 +6,24 @@
 //! trace: the entries it would have replaced are still there. Every refusal
 //! carries the pack, its path and all the reasons found, because a rule that
 //! silently does not fire is worse than a file that is loudly rejected.
+//!
+//! A pack with the id of an earlier pack replaces it, but the replacement
+//! takes effect only when the whole load sequence still passes validation
+//! with it in place. A replacement that is itself refused, that leaves the
+//! merged rule set incomplete, or that breaks a pack loaded after it, is
+//! rolled back: the pack it meant to replace stays in effect, and the
+//! replacement is reported with every reason its inclusion produced.
+//!
+//! The merged rule set carries an invariant of its own, checked on every
+//! merge: every threshold must be a finite positive number, every cadence
+//! timing must be defined and positive, the five sampling intervals must be
+//! at least 100 ms — the sampler cannot measure a rate across a shorter
+//! interval than that, so a shorter cadence would never produce a level —
+//! the four dwell keys must be declared, an explicit zero being legal there
+//! and meaning "no dwell", and the pressure window relations must hold. The
+//! engine derives its timers from these numbers, and a zero heartbeat would
+//! arm one at now+0 in a busy loop, so a set that fails any of this must
+//! never enter service.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -27,6 +45,37 @@ struct Attempt {
     builtin: bool,
 }
 
+/// Which timing keys the packs in effect have defined, one bit per key. The
+/// four dwell keys may legitimately be zero — zero means "no dwell" — so
+/// for them presence is tracked apart from the value: a key that no pack
+/// has ever set is not the same as a key a pack has set to zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct TimingGiven(u16);
+
+impl TimingGiven {
+    const NEW_UNIT_STEP_MS: Self = Self(1 << 0);
+    const NEW_UNIT_MAX_MS: Self = Self(1 << 1);
+    const UNDECIDED_MS: Self = Self(1 << 2);
+    const HEARTBEAT_MS: Self = Self(1 << 3);
+    const GPU_REFRESH_MS: Self = Self(1 << 4);
+    const FALLBACK_DWELL_MS: Self = Self(1 << 5);
+    const COOLDOWN_MS: Self = Self(1 << 6);
+    const QUIET_MS: Self = Self(1 << 7);
+    const SYSTEM_DWELL_MS: Self = Self(1 << 8);
+    const PSI_WINDOW_MS: Self = Self(1 << 9);
+    const PSI_THRESHOLD_US: Self = Self(1 << 10);
+
+    /// Whether every key of `keys` has been defined by a pack in effect.
+    fn given(self, keys: Self) -> bool {
+        self.0 & keys.0 == keys.0
+    }
+
+    /// `self` with every key `other` defines added.
+    fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
 /// Accumulates packs into a rule set.
 ///
 /// A pack whose id is the id of an earlier pack takes that pack's place
@@ -38,6 +87,12 @@ pub(crate) struct Builder {
     set: RuleSet,
     /// Refusals of the last merge, in load order.
     rejected: Vec<RejectedPack>,
+    /// Refusals of replacements that were rolled back. These are kept
+    /// apart from `rejected` because a rollback takes the replacement out
+    /// of `attempts`, and every later merge recomputes `rejected` from
+    /// `attempts` alone: a refusal that is not carried here would be
+    /// forgotten by the next pack the builder considers.
+    rolled_back: Vec<RejectedPack>,
     /// Directories and files that could not even be read.
     unreadable: Vec<RejectedPack>,
 }
@@ -49,6 +104,7 @@ impl Builder {
             attempts: Vec::new(),
             set: RuleSet::empty(),
             rejected: Vec::new(),
+            rolled_back: Vec::new(),
             unreadable: Vec::new(),
         };
         builder.add("<builtin>", BUILTIN_CORE.as_bytes(), true);
@@ -94,6 +150,17 @@ impl Builder {
 
     /// Adds one pack. `path` is how it is reported and `builtin` marks the
     /// pack compiled into the daemon.
+    ///
+    /// A pack with the id of an earlier one takes that one's place, but the
+    /// replacement takes effect only when the whole load sequence still
+    /// passes validation with it in place. When the rebuilt sequence gains
+    /// a refusal the earlier sequence did not have — the replacement being
+    /// refused itself, the merged rule set left incomplete, or a pack after
+    /// it losing a declaration it still refers to — the replacement is
+    /// undone: the displaced pack, the built-in core included, stays in
+    /// effect, and the replacement is reported with every reason its
+    /// inclusion produced. A pack that replaces nothing keeps the plain
+    /// behaviour: refused and reported, the packs around it unaffected.
     fn add(&mut self, path: &str, bytes: &[u8], builtin: bool) {
         let value: serde_json::Value = match serde_json::from_slice(bytes) {
             Ok(value) => value,
@@ -113,16 +180,46 @@ impl Builder {
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        if !id.is_empty() {
-            self.attempts.retain(|attempt| attempt.id != id);
-        }
+        // Whatever this pack displaces is kept, so that a replacement that
+        // does not hold up can be undone exactly.
+        let displaced = if id.is_empty() {
+            None
+        } else {
+            self.attempts
+                .iter()
+                .position(|attempt| attempt.id == id)
+                .map(|position| (position, self.attempts.remove(position)))
+        };
         self.attempts.push(Attempt {
-            id,
+            id: id.clone(),
             path: path.to_owned(),
             bytes: bytes.to_owned(),
             builtin,
         });
+        let settled = self.rejected.clone();
         self.rebuild();
+        if let Some((position, displaced)) = displaced {
+            // The refusals the replacement added on top of the sequence it
+            // interrupted. A refusal the earlier sequence already had, and
+            // still has unchanged, is no business of the replacement: it
+            // stays, and the replacement stays too.
+            let caused: Vec<String> = self
+                .rejected
+                .iter()
+                .filter(|refused| !settled.contains(refused))
+                .map(|refused| refused.reason.clone())
+                .collect();
+            if !caused.is_empty() {
+                let replacement = self.attempts.pop().expect("the replacement is the last attempt");
+                self.attempts.insert(position, displaced);
+                self.rebuild();
+                self.rolled_back.push(RejectedPack {
+                    pack: id,
+                    path: replacement.path,
+                    reason: caused.join("; "),
+                });
+            }
+        }
     }
 
     /// Merges every considered pack again, in load order.
@@ -165,10 +262,13 @@ impl Builder {
         self.rejected = rejected;
     }
 
-    /// Hands over the rule set and the packs that were refused on the way.
+    /// Hands over the rule set and the packs that were refused on the way:
+    /// the files that could not even be read, the packs the last merge
+    /// refused, and the replacements that were rolled back.
     pub(crate) fn finish(mut self) -> (RuleSet, Vec<RejectedPack>) {
         let mut rejected = std::mem::take(&mut self.unreadable);
         rejected.extend(std::mem::take(&mut self.rejected));
+        rejected.extend(std::mem::take(&mut self.rolled_back));
         (self.set, rejected)
     }
 }
@@ -189,7 +289,9 @@ fn apply(current: &RuleSet, file: &PackFile) -> Result<RuleSet, Vec<String>> {
         ));
     }
     reasons.extend(apply_thresholds(&mut next.thresholds, &file.thresholds));
-    reasons.extend(apply_timing(&mut next.timing, &file.timing));
+    let (timing_reasons, given) = apply_timing(&mut next.timing, &file.timing);
+    reasons.extend(timing_reasons);
+    next.timing_given = next.timing_given.union(given);
 
     // Whole-array replacements come first, then the pack's own entries, so a
     // pack may replace a section and add to it at once.
@@ -612,14 +714,21 @@ fn apply_thresholds(target: &mut crate::Thresholds, file: &ThresholdsFile) -> Ve
     reasons
 }
 
-/// Reads the timing values a pack overrides into `target`.
-fn apply_timing(target: &mut crate::Timing, file: &TimingFile) -> Vec<String> {
+/// Reads the timing values a pack overrides into `target`, and reports
+/// which keys the pack defined. The dwell keys may be zero, so presence
+/// cannot be read back from the merged values and is carried separately.
+/// The relations between the pressure window and the stall threshold are
+/// checked on the merged values, together with the rest of the
+/// completeness invariant, by `completeness_reasons`.
+fn apply_timing(target: &mut crate::Timing, file: &TimingFile) -> (Vec<String>, TimingGiven) {
     let mut reasons = Vec::new();
+    let mut given = TimingGiven::default();
     macro_rules! take {
-        ($($field:ident),* $(,)?) => {$(
+        ($($field:ident => $key:expr),* $(,)?) => {$(
             if let Some(value) = file.$field {
                 if value > 0 {
                     target.$field = value;
+                    given = given.union($key);
                 } else {
                     reasons.push(format!("timing {} must be at least 1", stringify!($field)));
                 }
@@ -627,41 +736,108 @@ fn apply_timing(target: &mut crate::Timing, file: &TimingFile) -> Vec<String> {
         )*};
     }
     take!(
-        new_unit_step_ms,
-        new_unit_max_ms,
-        undecided_ms,
-        heartbeat_ms,
-        gpu_refresh_ms,
-        psi_window_ms,
-        psi_threshold_us,
+        new_unit_step_ms => TimingGiven::NEW_UNIT_STEP_MS,
+        new_unit_max_ms => TimingGiven::NEW_UNIT_MAX_MS,
+        undecided_ms => TimingGiven::UNDECIDED_MS,
+        heartbeat_ms => TimingGiven::HEARTBEAT_MS,
+        gpu_refresh_ms => TimingGiven::GPU_REFRESH_MS,
+        psi_window_ms => TimingGiven::PSI_WINDOW_MS,
+        psi_threshold_us => TimingGiven::PSI_THRESHOLD_US,
     );
     macro_rules! take_or_zero {
-        ($($field:ident),* $(,)?) => {$(
+        ($($field:ident => $key:expr),* $(,)?) => {$(
             if let Some(value) = file.$field {
                 target.$field = value;
+                given = given.union($key);
             }
         )*};
     }
-    take_or_zero!(fallback_dwell_ms, cooldown_ms, quiet_ms, system_dwell_ms);
+    take_or_zero!(
+        fallback_dwell_ms => TimingGiven::FALLBACK_DWELL_MS,
+        cooldown_ms => TimingGiven::COOLDOWN_MS,
+        quiet_ms => TimingGiven::QUIET_MS,
+        system_dwell_ms => TimingGiven::SYSTEM_DWELL_MS,
+    );
     if target.new_unit_step_ms > target.new_unit_max_ms {
         reasons.push("timing new_unit_step_ms must not exceed new_unit_max_ms".to_owned());
     }
-    if target.psi_window_ms > 10_000 {
+    (reasons, given)
+}
+
+/// The completeness invariant of a merged rule set, as reasons. Every
+/// threshold must be a finite positive number, every cadence timing must
+/// be defined and positive, the five sampling intervals must be at least
+/// 100 ms — `MIN_INTERVAL_US` in the sampler is 100 ms, and it refuses to
+/// quantise two readings closer together than that, so a shorter cadence
+/// would never produce a level — the four dwell keys must be defined, an
+/// explicit zero being legal and meaning "no dwell", and the relations
+/// between the pressure window and the stall threshold must hold. The
+/// engine derives its timers from these numbers, and a zero heartbeat
+/// would arm one at now+0 in a busy loop, so a set that fails any of this
+/// must never enter service.
+pub(crate) fn completeness_reasons(set: &RuleSet) -> Vec<String> {
+    let mut reasons = Vec::new();
+    let thresholds = &set.thresholds;
+    for (name, value) in [
+        ("cpu_idle_cores", thresholds.cpu_idle_cores),
+        ("cpu_multi_cores", thresholds.cpu_multi_cores),
+        ("io_light_mb_s", thresholds.io_light_mb_s),
+        ("io_heavy_mb_s", thresholds.io_heavy_mb_s),
+        ("io_direction_share", thresholds.io_direction_share),
+        ("io_sequential_kib", thresholds.io_sequential_kib),
+        ("mem_grow_mb_s", thresholds.mem_grow_mb_s),
+        ("gpu_active", thresholds.gpu_active),
+        ("gpu_busy", thresholds.gpu_busy),
+        ("psi_some_pct", thresholds.psi_some_pct),
+        ("psi_high_pct", thresholds.psi_high_pct),
+    ] {
+        if !value.is_finite() || value <= 0.0 {
+            reasons.push(format!("threshold {name} is not defined by any pack in effect"));
+        }
+    }
+    let timing = &set.timing;
+    for (name, value, floor) in [
+        ("new_unit_step_ms", timing.new_unit_step_ms, 100),
+        ("new_unit_max_ms", timing.new_unit_max_ms, 100),
+        ("undecided_ms", timing.undecided_ms, 100),
+        ("heartbeat_ms", timing.heartbeat_ms, 100),
+        ("gpu_refresh_ms", timing.gpu_refresh_ms, 100),
+        ("psi_window_ms", timing.psi_window_ms, 1),
+        ("psi_threshold_us", timing.psi_threshold_us, 1),
+    ] {
+        if value == 0 {
+            reasons.push(format!("timing {name} is not defined by any pack in effect"));
+        } else if value < floor {
+            reasons.push(format!("timing {name} must be at least {floor}"));
+        }
+    }
+    for (keys, name) in [
+        (TimingGiven::FALLBACK_DWELL_MS, "fallback_dwell_ms"),
+        (TimingGiven::COOLDOWN_MS, "cooldown_ms"),
+        (TimingGiven::QUIET_MS, "quiet_ms"),
+        (TimingGiven::SYSTEM_DWELL_MS, "system_dwell_ms"),
+    ] {
+        if !set.timing_given.given(keys) {
+            reasons.push(format!("timing {name} is not defined by any pack in effect"));
+        }
+    }
+    if timing.psi_window_ms > 10_000 {
         reasons.push("timing psi_window_ms must not exceed 10000".to_owned());
     }
-    if target.psi_window_ms % 2000 != 0 {
+    if timing.psi_window_ms % 2000 != 0 {
         reasons.push("timing psi_window_ms must be a multiple of 2000".to_owned());
     }
-    if target.psi_threshold_us > target.psi_window_ms * 1000 {
+    if timing.psi_threshold_us > timing.psi_window_ms * 1000 {
         reasons.push("timing psi_threshold_us must not exceed the pressure window".to_owned());
     }
     reasons
 }
 
 /// Checks the merged rule set as a whole: unique ids, profiles that resolve
-/// without a cycle, and references that still exist.
+/// without a cycle, references that still exist, and the completeness
+/// invariant of the thresholds and timing every pack builds on.
 fn validate(set: &RuleSet) -> Vec<String> {
-    let mut reasons = Vec::new();
+    let mut reasons = completeness_reasons(set);
 
     let mut ids = BTreeSet::new();
     for id in set.apps.iter().map(|rule| &rule.id) {

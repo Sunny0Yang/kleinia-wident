@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "io.kleinia.core",
+  "thresholds": {
+    "cpu_idle_cores": 0.01,
+    "cpu_multi_cores": 2.0,
+    "io_light_mb_s": 1.0,
+    "io_heavy_mb_s": 10.0,
+    "io_direction_share": 0.8,
+    "io_sequential_kib": 64,
+    "mem_grow_mb_s": 10.0,
+    "gpu_active": 0.05,
+    "gpu_busy": 0.25,
+    "psi_some_pct": 1.0,
+    "psi_high_pct": 10.0
+  },
+  "timing": {
+    "new_unit_step_ms": 100,
+    "new_unit_max_ms": 2000,
+    "undecided_ms": 500,
+    "gpu_refresh_ms": 10000,
+    "fallback_dwell_ms": 1000,
+    "cooldown_ms": 2000,
+    "quiet_ms": 3000,
+    "system_dwell_ms": 3000,
+    "psi_window_ms": 2000,
+    "psi_threshold_us": 20000
+  }
+}

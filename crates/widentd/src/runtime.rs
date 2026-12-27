@@ -992,8 +992,11 @@ fn resource_name(resource: Resource) -> &'static str {
 
 /// Builds the core with what it is asked and what it cost, and reads the
 /// rule packs. A pack that is refused is logged and kept in the reports:
-/// the daemon runs with the packs that were accepted.
-fn core(rules_dirs: &[PathBuf], started: u64) -> Arc<Core> {
+/// the daemon runs with the packs that were accepted. A merged set that
+/// fails the completeness invariant ends the daemon instead: the engine
+/// derives every timer and every quantised level from those numbers, and
+/// a set without them must never enter service.
+fn core(rules_dirs: &[PathBuf], started: u64) -> Result<Arc<Core>, RuntimeError> {
     let (rules, refused) = RuleSet::load(rules_dirs);
     for pack in &refused {
         log::log(
@@ -1004,13 +1007,20 @@ fn core(rules_dirs: &[PathBuf], started: u64) -> Arc<Core> {
     if rules.builtin_only() {
         log::log(Level::Info, "no rule pack was found on disk; the built-in core pack is in effect");
     }
-    Arc::new(Core {
+    let completeness = rules.completeness_reasons();
+    if !completeness.is_empty() {
+        return Err(RuntimeError::plain(format!(
+            "the rule packs in force are incomplete: {}",
+            completeness.join("; ")
+        )));
+    }
+    Ok(Arc::new(Core {
         clock: Arc::new(MonotonicClock),
         meter: Arc::new(ReadMeter::new()),
         stats: Arc::new(Stats::start(started)),
         engine: Arc::new(Mutex::new(Engine::new(rules))),
         rules: Mutex::new(RuleReports { rejected: refused }),
-    })
+    }))
 }
 
 /// Asks the kernel for its process events and starts waiting for them. A
@@ -1042,7 +1052,7 @@ pub fn run(options: Options) -> Result<(), RuntimeError> {
     log::set_debug(options.debug);
     let started = monotonic_us();
 
-    let core = core(&options.rule_dirs(), started);
+    let core = core(&options.rule_dirs(), started)?;
     let meter = core.meter.clone();
     let cgroup_root =
         cgroup::locate_root(&meter).map_err(|error| RuntimeError::new("the cgroup v2 filesystem cannot be found", error))?;
@@ -1125,7 +1135,7 @@ mod tests {
     /// The shared state of a daemon with nothing but the built-in rule
     /// pack, on this machine's cgroup filesystem.
     fn shared() -> Arc<Shared> {
-        let core = core(&[], 0);
+        let core = core(&[], 0).expect("the built-in rule pack is complete");
         let cgroup_root = cgroup::locate_root(&core.meter).expect("the cgroup v2 filesystem");
         let pidfds = PidfdWatch::new().expect("pid file descriptors can be watched");
         let queue = Arc::new(Queue::new().expect("the event queue"));

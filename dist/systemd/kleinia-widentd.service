@@ -39,6 +39,15 @@ RestrictAddressFamilies=AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 MemoryDenyWriteExecute=yes
+# The daemon identifies workloads, so a bug in it must degrade
+# identification, not the machine: the cap is roughly ten times the
+# steady-state resident set measured on a full scenario run, loose enough
+# for every legitimate spike and tight enough to stop a runaway before it
+# drags the rest of the system into the swap storm. Swap stays off so the
+# failure is a fast, bounded restart instead of minutes of thrashing.
+# Re-measure after significant rule-pack or provider changes and adjust.
+MemoryMax=128M
+MemorySwapMax=0
 # One pid file descriptor per tracked task and up to three pressure
 # triggers per subject.
 LimitNOFILE=65536
